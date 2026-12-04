@@ -176,6 +176,8 @@ pub struct App {
     pub plugin_cursor: usize,
     pub plugin_scroll: usize,
     pub mark_dir: Option<PathBuf>,
+    pub select_anchor: Option<usize>,
+    pub print_nul: bool,
 }
 
 impl App {
@@ -202,6 +204,8 @@ impl App {
             plugin_cursor: 0,
             plugin_scroll: 0,
             mark_dir: None,
+            select_anchor: None,
+            print_nul: false,
         }
     }
 
@@ -218,11 +222,40 @@ impl App {
     pub fn toggle_select(&mut self) {
         let tab = &mut self.tabs[self.active_tab];
         if let Some(item) = tab.entries.get(tab.cursor).cloned() {
+            self.select_anchor = Some(tab.cursor);
             if !self.selection.remove(&item.path) {
                 self.selection.insert(item.path);
             }
             tab.move_down();
         }
+    }
+
+    pub fn select_range(&mut self) {
+        let tab = &self.tabs[self.active_tab];
+        if tab.entries.is_empty() {
+            return;
+        }
+        let start = self.select_anchor.unwrap_or(0).min(tab.cursor);
+        let end = self.select_anchor.unwrap_or(0).max(tab.cursor);
+        for item in &tab.entries[start..=end] {
+            self.selection.insert(item.path.clone());
+        }
+        self.current().status_msg = format!("Selected {} item(s)", self.selection.len());
+    }
+
+    pub fn open_selection_viewer(&mut self) {
+        self.file_info_scroll = 0;
+        let mut lines: Vec<String> = self
+            .selection
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        lines.sort();
+        if lines.is_empty() {
+            lines.push("(Selection is empty)".to_string());
+        }
+        self.file_info_lines = lines;
+        self.mode = InputMode::FileInfo;
     }
 
     pub fn enter_or_open(&mut self, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {

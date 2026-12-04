@@ -71,9 +71,12 @@ fn main() -> io::Result<()> {
     let mut args = env::args().skip(1);
     let mut picker_output: Option<String> = None;
     let mut start_dir_arg: Option<PathBuf> = None;
+    let mut print_nul = false;
     while let Some(arg) = args.next() {
         if arg == "-p" {
             picker_output = Some(args.next().unwrap_or_else(|| "-".to_string()));
+        } else if arg == "--print0" {
+            print_nul = true;
         } else {
             let p = PathBuf::from(&arg);
             if p.is_dir() {
@@ -91,6 +94,7 @@ fn main() -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout());
     let mut app = App::new(start_dir);
     app.picker_output = picker_output.clone();
+    app.print_nul = print_nul;
     let mut previewer: Option<preview::Previewer> = None;
 
     loop {
@@ -132,21 +136,32 @@ fn main() -> io::Result<()> {
 }
 
 fn finish_picker(app: &App, picker_output: Option<String>) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
     if let Some(target) = picker_output {
-        let picked: Vec<String> = if !app.selection.is_empty() {
-            app.selection.iter().map(|p| p.to_string_lossy().into_owned()).collect()
+        let picked: Vec<PathBuf> = if !app.selection.is_empty() {
+            app.selection.iter().cloned().collect()
         } else if let Some(item) = app.tabs[app.active_tab].entries.get(app.tabs[app.active_tab].cursor) {
-            vec![item.path.to_string_lossy().into_owned()]
+            vec![item.path.clone()]
         } else {
             Vec::new()
         };
-        let content = picked.join("\n");
-        if target == "-" {
-            if !content.is_empty() {
-                println!("{}", content);
+        if !picked.is_empty() {
+            let mut buf = Vec::new();
+            let sep = if app.print_nul { b'\0' } else { b'\n' };
+            for (i, p) in picked.iter().enumerate() {
+                if i > 0 {
+                    buf.push(sep);
+                }
+                buf.extend_from_slice(p.as_os_str().as_bytes());
             }
-        } else if !content.is_empty() {
-            let _ = fs::write(target, format!("{}\n", content));
+            buf.push(sep);
+            if target == "-" {
+                let mut stdout = io::stdout();
+                stdout.write_all(&buf)?;
+                stdout.flush()?;
+            } else {
+                let _ = fs::write(target, buf);
+            }
         }
     }
 
@@ -823,6 +838,8 @@ fn handle_normal(
             app.mode = InputMode::Filter;
         }
         KeyCode::Char(' ') => app.toggle_select(),
+        KeyCode::Char('M') => app.select_range(),
+        KeyCode::Char('V') => app.open_selection_viewer(),
         KeyCode::Char('a') => {
             let paths: Vec<PathBuf> = app.tabs[app.active_tab]
                 .entries
