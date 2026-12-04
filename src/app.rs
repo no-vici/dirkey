@@ -621,26 +621,63 @@ impl App {
         let edited = fs::read_to_string(&tmp).unwrap_or_default();
         let _ = fs::remove_file(&tmp);
 
-        let new_names: Vec<&str> = edited.lines().collect();
+        let new_names: Vec<String> = edited.lines().map(|l| l.trim().to_string()).collect();
         if new_names.len() != targets.len() {
             self.current().status_msg = "Batch rename aborted: line count mismatch".to_string();
             return Ok(());
         }
 
-        let mut renamed = 0usize;
-        for (old_path, new_name) in targets.iter().zip(new_names.iter()) {
-            let new_name = new_name.trim();
-            if new_name.is_empty() {
-                continue;
+        let mut seen = HashSet::new();
+        for name in &new_names {
+            if name.is_empty() || name.contains('/') {
+                self.current().status_msg = "Batch rename aborted: invalid or empty name".to_string();
+                return Ok(());
             }
+            if !seen.insert(name) {
+                self.current().status_msg = format!("Batch rename aborted: duplicate '{}'", name);
+                return Ok(());
+            }
+        }
+
+        let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for (old_path, new_name) in targets.iter().zip(new_names.iter()) {
             if let Some(old_name) = old_path.file_name().and_then(|n| n.to_str()) {
                 if old_name != new_name {
-                    let dest = old_path.with_file_name(new_name);
-                    if fs::rename(old_path, &dest).is_ok() {
-                        self.selection.remove(old_path);
-                        renamed += 1;
+                    let dst = old_path.with_file_name(new_name);
+                    if fs::symlink_metadata(&dst).is_ok() && !targets.contains(&dst) {
+                        self.current().status_msg = format!("Batch rename aborted: '{}' exists", new_name);
+                        return Ok(());
                     }
+                    pairs.push((old_path.clone(), dst));
                 }
+            }
+        }
+
+        if pairs.is_empty() {
+            self.current().status_msg = "No changes made".to_string();
+            return Ok(());
+        }
+
+        let pid = std::process::id();
+        let mut staged: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
+        for (idx, (src, dst)) in pairs.into_iter().enumerate() {
+            let tmp_path = src.with_file_name(format!(".dirkey_tmp_{}_{}", pid, idx));
+            if let Err(e) = fs::rename(&src, &tmp_path) {
+                for (orig, tmp, _) in staged {
+                    let _ = fs::rename(&tmp, &orig);
+                }
+                self.refresh_all_tabs();
+                self.current().status_msg = format!("Rename failed: {}", e);
+                return Ok(());
+            }
+            staged.push((src, tmp_path, dst));
+        }
+
+        let mut renamed = 0usize;
+        for (orig, tmp_path, dst) in staged {
+            if fs::rename(&tmp_path, &dst).is_ok() {
+                self.selection.remove(&orig);
+                renamed += 1;
             }
         }
         self.refresh_all_tabs();
