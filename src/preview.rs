@@ -1,0 +1,130 @@
+use crate::plugin;
+use std::{
+    env, fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::mpsc::{self, SyncSender},
+    thread,
+};
+
+pub struct Previewer {
+    fifo_path: PathBuf,
+    tx: Option<SyncSender<PathBuf>>,
+    last_sent: Option<PathBuf>,
+}
+
+impl Previewer {
+    /// Initialize FIFO pipe and auto-open preview pane on WezTerm / Foot / tmux.
+    pub fn start(initial_path: Option<&Path>) -> Result<Self, String> {
+        let plugin_path = plugin::get_plugin_dir().join("preview-tui");
+        if !plugin_path.is_file() {
+            return Err("Missing ~/.config/dirkey/plugins/preview-tui".to_string());
+        }
+
+        let fifo_path = env::temp_dir().join(format!("dirkey-fifo-{}", std::process::id()));
+        let _ = fs::remove_file(&fifo_path);
+
+        let status = Command::new("mkfifo")
+            .arg(&fifo_path)
+            .status()
+            .map_err(|e| format!("mkfifo failed: {}", e))?;
+        if !status.success() {
+            return Err("mkfifo returned non-zero".to_string());
+        }
+
+        spawn_preview_pane(&plugin_path, &fifo_path)?;
+
+        let (tx, rx) = mpsc::sync_channel::<PathBuf>(1);
+        let fifo_clone = fifo_path.clone();
+
+        thread::spawn(move || {
+            if let Ok(mut file) = fs::OpenOptions::new().write(true).open(&fifo_clone) {
+                while let Ok(path) = rx.recv() {
+                    if writeln!(file, "{}", path.to_string_lossy()).is_err() {
+                        break;
+                    }
+                    let _ = file.flush();
+                }
+            }
+        });
+
+        let mut previewer = Self {
+            fifo_path,
+            tx: Some(tx),
+            last_sent: None,
+        };
+
+        if let Some(p) = initial_path {
+            previewer.notify(p);
+        }
+
+        Ok(previewer)
+    }
+
+    /// Send current hovered path to the preview pane whenever cursor moves.
+    pub fn notify(&mut self, path: &Path) {
+        if self.last_sent.as_deref() == Some(path) {
+            return;
+        }
+        self.last_sent = Some(path.to_path_buf());
+        if let Some(tx) = &self.tx {
+            let _ = tx.try_send(path.to_path_buf());
+        }
+    }
+}
+
+impl Drop for Previewer {
+    fn drop(&mut self) {
+        self.tx.take();
+        let _ = fs::remove_file(&self.fifo_path);
+    }
+}
+
+fn spawn_preview_pane(plugin_path: &Path, fifo_path: &Path) -> Result<(), String> {
+    if env::var_os("WEZTERM_PANE").is_some() {
+        Command::new("wezterm")
+            .args(["cli", "split-pane", "--right", "--percent", "50", "--"])
+            .arg(plugin_path)
+            .env("NNN_FIFO", fifo_path)
+            .env("DIRKEY_FIFO", fifo_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("WezTerm split failed: {}", e))?;
+        let _ = Command::new("wezterm")
+            .args(["cli", "activate-pane-direction", "Left"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    } else if env::var_os("TMUX").is_some() {
+        Command::new("tmux")
+            .args(["split-window", "-h", "-p", "50"])
+            .arg(plugin_path)
+            .env("NNN_FIFO", fifo_path)
+            .env("DIRKEY_FIFO", fifo_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("tmux split failed: {}", e))?;
+    } else if env::var("TERM").unwrap_or_default().contains("foot")
+        || env::var_os("WAYLAND_DISPLAY").is_some()
+    {
+        Command::new("foot")
+            .args(["--app-id=dirkey-preview", "-e"])
+            .arg(plugin_path)
+            .env("NNN_FIFO", fifo_path)
+            .env("DIRKEY_FIFO", fifo_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Foot launch failed: {}", e))?;
+    } else {
+        return Err("Unsupported terminal for auto-split (use WezTerm, Foot, or tmux)".to_string());
+    }
+    Ok(())
+}

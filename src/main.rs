@@ -1,6 +1,7 @@
 mod app;
 mod fs_ops;
 mod plugin;
+mod preview;
 mod ui;
 
 use app::{App, InputMode, NewItemKind, MAX_TABS};
@@ -87,14 +88,21 @@ fn main() -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout());
     let mut app = App::new(start_dir);
     app.picker_output = picker_output.clone();
+    let mut previewer: Option<preview::Previewer> = None;
 
     loop {
+        if let Some(prev) = &mut previewer {
+            let tab = &app.tabs[app.active_tab];
+            if let Some(item) = tab.entries.get(tab.cursor) {
+                prev.notify(&item.path);
+            }
+        }
         ui::render(&mut app, &mut out)?;
         out.flush()?;
 
         match event::read()? {
             Event::Key(key) => {
-                if handle_key(&mut app, key, &mut out)? {
+                if handle_key(&mut app, key, &mut out, &mut previewer)? {
                     break;
                 }
             }
@@ -126,9 +134,14 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
-fn handle_key(app: &mut App, key: KeyEvent, out: &mut BufWriter<io::Stdout>) -> io::Result<bool> {
+fn handle_key(
+    app: &mut App,
+    key: KeyEvent,
+    out: &mut BufWriter<io::Stdout>,
+    previewer: &mut Option<preview::Previewer>,
+) -> io::Result<bool> {
     match app.mode {
-        InputMode::Normal => handle_normal(app, key, out),
+        InputMode::Normal => handle_normal(app, key, out, previewer),
         InputMode::Filter => {
             match key.code {
                 KeyCode::Esc => {
@@ -423,6 +436,7 @@ fn handle_normal(
     app: &mut App,
     key: KeyEvent,
     out: &mut BufWriter<io::Stdout>,
+    previewer: &mut Option<preview::Previewer>,
 ) -> io::Result<bool> {
     if key.modifiers.contains(KeyModifiers::CONTROL) {
         match key.code {
@@ -527,6 +541,24 @@ fn handle_normal(
         }
         KeyCode::Char('R') => {
             app.batch_rename(out)?;
+        }
+        KeyCode::Char('P') => {
+            if previewer.is_some() {
+                *previewer = None;
+                app.current().status_msg = "Preview closed".to_string();
+            } else {
+                let hovered = app.tabs[app.active_tab]
+                    .entries
+                    .get(app.tabs[app.active_tab].cursor)
+                    .map(|e| e.path.clone());
+                match preview::Previewer::start(hovered.as_deref()) {
+                    Ok(p) => {
+                        *previewer = Some(p);
+                        app.current().status_msg = "Preview started".to_string();
+                    }
+                    Err(e) => app.current().status_msg = e,
+                }
+            }
         }
         KeyCode::Char('c') => {
             app.duplicate_current();
