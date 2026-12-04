@@ -61,6 +61,15 @@ pub struct TabContext {
 
 impl TabContext {
     pub fn new(dir: PathBuf) -> Self {
+        let show_hidden = std::env::var("DIRKEY_HIDDEN").is_ok_and(|v| v == "1" || v == "true");
+        let detail_mode = std::env::var("DIRKEY_DETAIL").is_ok_and(|v| v == "1" || v == "true");
+        let sort_reverse = std::env::var("DIRKEY_REVERSE").is_ok_and(|v| v == "1" || v == "true");
+        let sort_mode = match std::env::var("DIRKEY_SORT").unwrap_or_default().to_ascii_lowercase().as_str() {
+            "time" | "mtime" => SortMode::Modified,
+            "size" => SortMode::Size,
+            "ext" | "extension" => SortMode::Extension,
+            _ => SortMode::Name,
+        };
         let mut ctx = Self {
             active: false,
             current_dir: dir,
@@ -69,12 +78,12 @@ impl TabContext {
             entries: Vec::new(),
             cursor: 0,
             scroll_offset: 0,
-            show_hidden: false,
-            detail_mode: false,
+            show_hidden,
+            detail_mode,
             disk_usage: false,
             size_cache: HashMap::new(),
-            sort_mode: SortMode::Name,
-            sort_reverse: false,
+            sort_mode,
+            sort_reverse,
             filter_query: String::new(),
             status_msg: String::new(),
         };
