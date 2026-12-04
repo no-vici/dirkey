@@ -18,9 +18,10 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
 
     let list_height = rows - 2;
     let active_idx = app.active_tab;
+    let cur_cursor = app.tabs[active_idx].cursor;
     let dir_display = app.tabs[active_idx].current_dir.to_string_lossy().into_owned();
 
-    queue!(out, MoveTo(0, 0), Clear(ClearType::CurrentLine))?;
+    queue!(out, BeginSynchronizedUpdate, MoveTo(0, 0), Clear(ClearType::CurrentLine))?;
 
     // 1. Thanh Tabs [1..8] + Đường dẫn hiện tại
     for i in 0..MAX_TABS {
