@@ -116,6 +116,46 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
     }
 
     // 3. Thanh trạng thái hoặc Prompt nhập liệu
+    if app.mode == InputMode::FileInfo && cols >= 20 && rows >= 8 {
+        let box_w = (cols.saturating_sub(12)).min(88);
+        let box_h = (rows.saturating_sub(6)).min(app.file_info_lines.len() + 2).max(5);
+        let start_x = ((cols - box_w) / 2) as u16;
+        let start_y = ((rows - box_h) / 2) as u16;
+        let inner_w = box_w.saturating_sub(4);
+        let inner_h = box_h.saturating_sub(2);
+
+        let title = app.tabs[active_idx]
+            .entries
+            .get(app.tabs[active_idx].cursor)
+            .map(|e| e.name.as_str())
+            .unwrap_or("Info");
+        let top_border = format!(
+            "┌─ {} {}┐",
+            title.chars().take(inner_w.saturating_sub(2)).collect::<String>(),
+            "─".repeat(box_w.saturating_sub(4 + title.chars().count().min(inner_w.saturating_sub(2))))
+        );
+        queue!(out, MoveTo(start_x, start_y), SetForegroundColor(Color::Cyan))?;
+        write!(out, "{}", top_border.chars().take(box_w).collect::<String>())?;
+        queue!(out, ResetColor)?;
+
+        for i in 0..inner_h {
+            let line = app
+                .file_info_lines
+                .get(app.file_info_scroll + i)
+                .map(|s| s.as_str())
+                .unwrap_or("");
+            let clipped: String = line.chars().take(inner_w).collect();
+            let pad = inner_w.saturating_sub(clipped.chars().count());
+            queue!(out, MoveTo(start_x, start_y + 1 + i as u16))?;
+            write!(out, "│ {}{} │", clipped, " ".repeat(pad))?;
+        }
+
+        let bot_border = format!("└{}┘", "─".repeat(box_w.saturating_sub(2)));
+        queue!(out, MoveTo(start_x, start_y + 1 + inner_h as u16), SetForegroundColor(Color::Cyan))?;
+        write!(out, "{}", bot_border)?;
+        queue!(out, ResetColor)?;
+    }
+
     let status_y = (rows - 1) as u16;
     queue!(out, MoveTo(0, status_y), Clear(ClearType::CurrentLine))?;
 
@@ -198,6 +238,11 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
             write!(out, "['l's]/'o'pen/e'x'tract/'m'nt?")?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::FileInfo => {
+            queue!(out, SetForegroundColor(Color::DarkGrey))?;
+            write!(out, "q/Esc:close  Up/Down:scroll  n/j:next  p/k:prev")?;
+            queue!(out, ResetColor)?;
         }
         InputMode::PluginSelect => {
             queue!(out, SetForegroundColor(Color::DarkGrey))?;

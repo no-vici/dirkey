@@ -24,6 +24,7 @@ pub enum InputMode {
     Bookmark,
     ShellCmd,
     ArchiveAction,
+    FileInfo,
     PluginSelect,
 }
 
@@ -155,6 +156,8 @@ pub struct App {
     pub plugins: Vec<(String, PathBuf)>,
     pub bookmarks: Vec<(char, PathBuf)>,
     pub picker_output: Option<String>,
+    pub file_info_lines: Vec<String>,
+    pub file_info_scroll: usize,
 }
 
 impl App {
@@ -174,6 +177,8 @@ impl App {
             plugins: Vec::new(),
             bookmarks: load_bookmarks(),
             picker_output: None,
+            file_info_lines: Vec::new(),
+            file_info_scroll: 0,
         }
     }
 
@@ -491,6 +496,37 @@ impl App {
             }
             Err(e) => self.current().status_msg = format!("chmod failed: {}", e),
         }
+    }
+
+    pub fn open_file_info(&mut self) {
+        self.file_info_lines.clear();
+        self.file_info_scroll = 0;
+        let item = match self.tabs[self.active_tab].entries.get(self.tabs[self.active_tab].cursor) {
+            Some(it) => it.clone(),
+            None => return,
+        };
+        if let Ok(out) = std::process::Command::new("stat").arg(&item.path).output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                self.file_info_lines.push(line.to_string());
+            }
+        }
+        if let Ok(out) = std::process::Command::new("file").arg("-b").arg(&item.path).output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                self.file_info_lines.push(line.to_string());
+            }
+        }
+        if let Ok(out) = std::process::Command::new("file").arg("-bi").arg(&item.path).output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                self.file_info_lines.push(line.to_string());
+            }
+        }
+        if self.file_info_lines.is_empty() {
+            self.file_info_lines.push(format!("File: {}", item.path.display()));
+        }
+        self.mode = InputMode::FileInfo;
     }
 }
 

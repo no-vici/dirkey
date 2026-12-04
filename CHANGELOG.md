@@ -6,7 +6,7 @@
 - 8 independent tab contexts (`1`–`8`, `Tab` / `Shift+Tab`).
 - Natural sort (`file2` before `file10`) and 4 sort modes (`t`: `Name` → `Time` → `Size` → `Ext`).
 - Detail mode (`d`) displaying permissions (`drwxr-xr-x`), modification time, and file sizes.
-- Reverse sort toggle (`z`), bookmarks (`b` via `NNN_BMS` / `DIRKEY_BMS`), permanent delete (`X`), duplicate (`c`), quick shell command (`:`), and executable toggle (`*`).
+- Reverse sort toggle (`z`), bookmarks (`b` via `NNN_BMS` / `DIRKEY_BMS`), permanent delete (`X`), duplicate (`c`), quick shell command (`:`), executable toggle (`*`), and file info popup (`f`).
 - File picker mode (`dirkey -p -` / `dirkey -p <file>`).
 - Live filter (`/`), batch selection (`Space`, `a`, `A`, `Ctrl+a`), and yank path to clipboard (`y`).
 - `nnn`-style creation prompt (`n`: `['f'ile]/'d'ir/'s'ym/'h'ard?`) for files, directories, symlinks, and hardlinks.

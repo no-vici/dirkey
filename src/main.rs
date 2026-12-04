@@ -373,6 +373,31 @@ fn handle_key(app: &mut App, key: KeyEvent, out: &mut BufWriter<io::Stdout>) -> 
             }
             Ok(false)
         }
+        InputMode::FileInfo => {
+            match key.code {
+                KeyCode::Char('q') | KeyCode::Esc => {
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Down => {
+                    if app.file_info_scroll + 1 < app.file_info_lines.len() {
+                        app.file_info_scroll += 1;
+                    }
+                }
+                KeyCode::Up => {
+                    app.file_info_scroll = app.file_info_scroll.saturating_sub(1);
+                }
+                KeyCode::Char('n') | KeyCode::Char('j') => {
+                    app.current().move_down();
+                    app.open_file_info();
+                }
+                KeyCode::Char('p') | KeyCode::Char('k') => {
+                    app.current().move_up();
+                    app.open_file_info();
+                }
+                _ => {}
+            }
+            Ok(false)
+        }
         InputMode::PluginSelect => {
             match key.code {
                 KeyCode::Esc => {
@@ -476,6 +501,9 @@ fn handle_normal(
         }
         KeyCode::Char('b') => {
             app.mode = InputMode::Bookmark;
+        }
+        KeyCode::Char('f') => {
+            app.open_file_info();
         }
         KeyCode::Char('c') => {
             app.duplicate_current();
