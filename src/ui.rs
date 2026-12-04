@@ -114,7 +114,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             let max_sz = tab.entries.iter().map(|e| e.size).max().unwrap_or(1).max(1);
             let filled = ((item.size as f64 / max_sz as f64) * 10.0).round() as usize;
             let bar = format!(
-                "[{}{}] {:>7}",
+                "[{}{}] {:<7}",
                 "█".repeat(filled.min(10)),
                 "░".repeat(10usize.saturating_sub(filled.min(10))),
                 crate::fs_ops::format_size(item.size)
@@ -365,7 +365,7 @@ fn render_entry_row(
             let max_sz = tab.entries.iter().map(|e| e.size).max().unwrap_or(1).max(1);
             let filled = ((item.size as f64 / max_sz as f64) * 10.0).round() as usize;
             let bar = format!(
-                "[{}{}] {:>7}",
+                "[{}{}] {:<7}",
                 "█".repeat(filled.min(10)),
                 "░".repeat(10usize.saturating_sub(filled.min(10))),
                 crate::fs_ops::format_size(item.size)
