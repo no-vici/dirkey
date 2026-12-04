@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.0] - 2026-12-04
+
+### Added
+- Mark & Jump (`m` to pin current directory, `'` to jump back).
+- Disk Usage Mode (`S`) with recursive folder sizing, size-descending sort, and ASCII usage bars.
+- Live Preview (`P`) via FIFO pipe with WezTerm / Foot / tmux auto-split.
+- Executable highlighting (`*`, green) and per-extension file colors.
+- Help popup (`?`), Batch Rename (`R` / `Ctrl+r`), and Fish wrapper (`scripts/dirkey-cd.fish`).
+- Synchronized terminal output and queued key-repeat draining for smooth scrolling.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

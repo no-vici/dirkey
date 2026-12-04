@@ -110,7 +110,21 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
                 ""
             };
 
-            let display_line = if tab.detail_mode {
+            let display_line = if tab.disk_usage {
+            let max_sz = tab.entries.iter().map(|e| e.size).max().unwrap_or(1).max(1);
+            let filled = ((item.size as f64 / max_sz as f64) * 10.0).round() as usize;
+            let bar = format!(
+                "[{}{}] {:>7}",
+                "█".repeat(filled.min(10)),
+                "░".repeat(10usize.saturating_sub(filled.min(10))),
+                crate::fs_ops::format_size(item.size)
+            );
+            let name_part = format!("{}{} {}{}", cursor_char, mark, item.name, suffix);
+            let avail = cols.saturating_sub(bar.chars().count() + 1);
+            let clipped_name: String = name_part.chars().take(avail).collect();
+            let pad = avail.saturating_sub(clipped_name.chars().count());
+            format!("{}{} {}", clipped_name, " ".repeat(pad), bar)
+        } else if tab.detail_mode {
                 let sz = if item.is_dir {
                     "  <DIR>".to_string()
                 } else {
@@ -347,7 +361,21 @@ fn render_entry_row(
             ""
         };
 
-        let display_line = if tab.detail_mode {
+        let display_line = if tab.disk_usage {
+            let max_sz = tab.entries.iter().map(|e| e.size).max().unwrap_or(1).max(1);
+            let filled = ((item.size as f64 / max_sz as f64) * 10.0).round() as usize;
+            let bar = format!(
+                "[{}{}] {:>7}",
+                "█".repeat(filled.min(10)),
+                "░".repeat(10usize.saturating_sub(filled.min(10))),
+                crate::fs_ops::format_size(item.size)
+            );
+            let name_part = format!("{}{} {}{}", cursor_char, mark, item.name, suffix);
+            let avail = cols.saturating_sub(bar.chars().count() + 1);
+            let clipped_name: String = name_part.chars().take(avail).collect();
+            let pad = avail.saturating_sub(clipped_name.chars().count());
+            format!("{}{} {}", clipped_name, " ".repeat(pad), bar)
+        } else if tab.detail_mode {
             let sz = if item.is_dir {
                 "  <DIR>".to_string()
             } else {

@@ -546,6 +546,33 @@ fn handle_normal(
             tab.refresh();
             tab.status_msg = if rev { "Sort: reversed".to_string() } else { "Sort: normal".to_string() };
         }
+        KeyCode::Char('S') => {
+            let tab = app.current();
+            tab.disk_usage = !tab.disk_usage;
+            let on = tab.disk_usage;
+            tab.refresh();
+            tab.status_msg = if on { "Disk Usage: ON".to_string() } else { "Disk Usage: OFF".to_string() };
+        }
+        KeyCode::Char('m') => {
+            let dir = app.tabs[app.active_tab].current_dir.clone();
+            app.mark_dir = Some(dir.clone());
+            app.current().status_msg = format!("Marked: {}", dir.display());
+        }
+        KeyCode::Char('\'') => {
+            if let Some(dest) = app.mark_dir.clone() {
+                if dest.is_dir() {
+                    let tab = app.current();
+                    tab.prev_dir = Some(tab.current_dir.clone());
+                    tab.current_dir = dest;
+                    tab.filter_query.clear();
+                    tab.cursor = 0;
+                    tab.scroll_offset = 0;
+                    tab.refresh();
+                }
+            } else {
+                app.current().status_msg = "No mark set (press m)".to_string();
+            }
+        }
         KeyCode::Char('b') => {
             app.mode = InputMode::Bookmark;
         }

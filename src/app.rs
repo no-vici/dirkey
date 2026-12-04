@@ -46,6 +46,7 @@ pub struct TabContext {
     pub scroll_offset: usize,
     pub show_hidden: bool,
     pub detail_mode: bool,
+    pub disk_usage: bool,
     pub sort_mode: SortMode,
     pub sort_reverse: bool,
     pub filter_query: String,
@@ -64,6 +65,7 @@ impl TabContext {
             scroll_offset: 0,
             show_hidden: false,
             detail_mode: false,
+            disk_usage: false,
             sort_mode: SortMode::Name,
             sort_reverse: false,
             filter_query: String::new(),
@@ -74,8 +76,17 @@ impl TabContext {
     }
 
     pub fn refresh(&mut self) {
-        match fs_ops::read_directory(&self.current_dir, self.show_hidden, self.sort_mode, self.sort_reverse) {
-            Ok(items) => {
+        let sort = if self.disk_usage { SortMode::Size } else { self.sort_mode };
+        match fs_ops::read_directory(&self.current_dir, self.show_hidden, sort, self.sort_reverse) {
+            Ok(mut items) => {
+                if self.disk_usage {
+                    for item in &mut items {
+                        if item.is_dir {
+                            item.size = fs_ops::dir_size_bytes(&item.path);
+                        }
+                    }
+                    items.sort_by(|a, b| b.size.cmp(&a.size));
+                }
                 self.all_entries = items;
                 self.apply_filter();
             }
@@ -160,6 +171,7 @@ pub struct App {
     pub picker_output: Option<String>,
     pub file_info_lines: Vec<String>,
     pub file_info_scroll: usize,
+    pub mark_dir: Option<PathBuf>,
     pub last_draw: Option<(usize, usize, usize, usize, usize)>,
 }
 
@@ -184,6 +196,7 @@ impl App {
             picker_output: None,
             file_info_lines: Vec::new(),
             file_info_scroll: 0,
+            mark_dir: None,
             last_draw: None,
         }
     }

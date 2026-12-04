@@ -154,6 +154,26 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     ia.peek().is_some().cmp(&ib.peek().is_some())
 }
 
+pub fn dir_size_bytes(path: &Path) -> u64 {
+    let mut total = 0u64;
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if let Ok(m) = fs::symlink_metadata(&p) {
+                if m.file_type().is_symlink() {
+                    continue;
+                }
+                if m.is_dir() {
+                    total = total.saturating_add(dir_size_bytes(&p));
+                } else {
+                    total = total.saturating_add(m.len());
+                }
+            }
+        }
+    }
+    total
+}
+
 pub fn read_directory(
     dir: &Path,
     show_hidden: bool,

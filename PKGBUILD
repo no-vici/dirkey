@@ -1,6 +1,6 @@
 # Maintainer: Dirkey Contributors
 pkgname=dirkey
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="A minimal, keyboard-first terminal file manager for Linux and macOS"
 arch=('x86_64' 'aarch64')
