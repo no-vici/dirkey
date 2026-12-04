@@ -487,6 +487,7 @@ impl App {
         match result {
             Ok(Some(new_dir)) => {
                 let tab = self.current();
+                tab.prev_dir = Some(tab.current_dir.clone());
                 tab.current_dir = new_dir;
                 tab.filter_query.clear();
                 tab.cursor = 0;
