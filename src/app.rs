@@ -172,7 +172,6 @@ pub struct App {
     pub file_info_lines: Vec<String>,
     pub file_info_scroll: usize,
     pub mark_dir: Option<PathBuf>,
-    pub last_draw: Option<(usize, usize, usize, usize, usize)>,
 }
 
 impl App {
@@ -197,7 +196,6 @@ impl App {
             file_info_lines: Vec::new(),
             file_info_scroll: 0,
             mark_dir: None,
-            last_draw: None,
         }
     }
 
@@ -405,11 +403,6 @@ impl App {
             Some(err) => err,
             None => format!("{} {} item(s)", action, success_count),
         };
-    }
-
-    pub fn open_plugin_menu(&mut self) {
-        self.plugins = plugin::load_plugins();
-        self.mode = InputMode::PluginSelect;
     }
 
     pub fn run_plugin(&mut self, plugin_path: &Path, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {
