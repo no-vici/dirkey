@@ -83,17 +83,31 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
                 queue!(out, SetAttribute(Attribute::Reverse))?;
             }
 
+            let is_exec = !item.is_dir && !item.is_symlink && (item.mode & 0o111 != 0);
+
             if is_marked {
                 queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
             } else if item.is_dir {
                 queue!(out, SetForegroundColor(Color::Blue), SetAttribute(Attribute::Bold))?;
             } else if item.is_symlink {
                 queue!(out, SetForegroundColor(Color::Cyan))?;
+            } else if is_exec {
+                queue!(out, SetForegroundColor(Color::Green), SetAttribute(Attribute::Bold))?;
+            } else if let Some(ext_color) = extension_color(&item.name) {
+                queue!(out, SetForegroundColor(ext_color))?;
             }
 
             let mark = if is_marked { "+" } else { " " };
             let cursor_char = if is_hovered { ">" } else { " " };
-            let suffix = if item.is_dir { "/" } else if item.is_symlink { "@" } else { "" };
+            let suffix = if item.is_dir {
+                "/"
+            } else if item.is_symlink {
+                "@"
+            } else if is_exec {
+                "*"
+            } else {
+                ""
+            };
 
             let display_line = if tab.detail_mode {
                 let sz = if item.is_dir {
@@ -284,4 +298,20 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
     }
 
     out.flush()
+}
+
+fn extension_color(name: &str) -> Option<Color> {
+    let ext = name.rsplit('.').next()?.to_ascii_lowercase();
+    if ext == name.to_ascii_lowercase() {
+        return None;
+    }
+    match ext.as_str() {
+        "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "7z" | "rar" => Some(Color::Red),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "mp4" | "mkv" | "mp3" | "flac"
+        | "wav" => Some(Color::Magenta),
+        "rs" | "py" | "js" | "ts" | "c" | "cpp" | "h" | "go" | "lua" | "sh" | "zsh" | "fish"
+        | "toml" | "yaml" | "yml" | "json" => Some(Color::Cyan),
+        "pdf" | "md" | "txt" | "tex" | "doc" | "docx" | "epub" => Some(Color::Yellow),
+        _ => None,
+    }
 }
