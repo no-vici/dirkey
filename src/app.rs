@@ -483,7 +483,9 @@ impl App {
         }
 
         self.mode = InputMode::Normal;
-        self.invalidate_all_size_caches();
+        for tab in &mut self.tabs {
+            tab.invalidate_size_cache();
+        }
         self.refresh_all_tabs();
         let action = if self.paste_is_move { "Moved" } else { "Copied" };
         self.current().status_msg = match error_msg {
