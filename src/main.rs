@@ -65,16 +65,28 @@ fn write_lastd(dir: &PathBuf) {
 fn main() -> io::Result<()> {
     install_panic_hook();
 
-    let start_dir = env::args_os()
-        .nth(1)
-        .map(PathBuf::from)
-        .filter(|p| p.is_dir())
+    let mut args = env::args().skip(1);
+    let mut picker_output: Option<String> = None;
+    let mut start_dir_arg: Option<PathBuf> = None;
+    while let Some(arg) = args.next() {
+        if arg == "-p" {
+            picker_output = Some(args.next().unwrap_or_else(|| "-".to_string()));
+        } else {
+            let p = PathBuf::from(&arg);
+            if p.is_dir() {
+                start_dir_arg = Some(p);
+            }
+        }
+    }
+
+    let start_dir = start_dir_arg
         .or_else(|| env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("/"));
 
     let _guard = TerminalGuard::new()?;
     let mut out = BufWriter::new(io::stdout());
     let mut app = App::new(start_dir);
+    app.picker_output = picker_output.clone();
 
     loop {
         ui::render(&mut app, &mut out)?;
@@ -88,6 +100,26 @@ fn main() -> io::Result<()> {
             }
             Event::Resize(_, _) => {}
             _ => {}
+        }
+    }
+
+    drop(_guard);
+
+    if let Some(target) = picker_output {
+        let picked: Vec<String> = if !app.selection.is_empty() {
+            app.selection.iter().map(|p| p.to_string_lossy().into_owned()).collect()
+        } else if let Some(item) = app.tabs[app.active_tab].entries.get(app.tabs[app.active_tab].cursor) {
+            vec![item.path.to_string_lossy().into_owned()]
+        } else {
+            Vec::new()
+        };
+        let content = picked.join("\n");
+        if target == "-" {
+            if !content.is_empty() {
+                println!("{}", content);
+            }
+        } else if !content.is_empty() {
+            let _ = fs::write(target, format!("{}\n", content));
         }
     }
 
@@ -204,6 +236,74 @@ fn handle_key(app: &mut App, key: KeyEvent, out: &mut BufWriter<io::Stdout>) -> 
                     app.mode = InputMode::Normal;
                     app.current().status_msg = "Trash cancelled".to_string();
                 }
+            }
+            Ok(false)
+        }
+        InputMode::ConfirmPermDelete => {
+            match key.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => app.perm_delete_targets(),
+                _ => {
+                    app.mode = InputMode::Normal;
+                    app.current().status_msg = "Delete cancelled".to_string();
+                }
+            }
+            Ok(false)
+        }
+        InputMode::Bookmark => {
+            app.mode = InputMode::Normal;
+            if let KeyCode::Char(c) = key.code {
+                if let Some((_, dest)) = app.bookmarks.iter().find(|(k, _)| *k == c).cloned() {
+                    if dest.is_dir() {
+                        let tab = app.current();
+                        tab.prev_dir = Some(tab.current_dir.clone());
+                        tab.current_dir = dest;
+                        tab.filter_query.clear();
+                        tab.cursor = 0;
+                        tab.scroll_offset = 0;
+                        tab.refresh();
+                    } else {
+                        app.current().status_msg = format!("Bookmark '{}' not found", c);
+                    }
+                }
+            }
+            Ok(false)
+        }
+        InputMode::ShellCmd => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.input_buffer.clear();
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Enter => {
+                    let cmd = app.input_buffer.trim().to_string();
+                    app.input_buffer.clear();
+                    app.mode = InputMode::Normal;
+                    if !cmd.is_empty() {
+                        let dir = app.tabs[app.active_tab].current_dir.clone();
+                        let hovered = app.tabs[app.active_tab]
+                            .entries
+                            .get(app.tabs[app.active_tab].cursor)
+                            .map(|e| e.name.clone())
+                            .unwrap_or_default();
+                        let _ = execute!(out, Show, LeaveAlternateScreen);
+                        let _ = terminal::disable_raw_mode();
+                        let _ = std::process::Command::new("sh")
+                            .arg("-c")
+                            .arg(&cmd)
+                            .env("dirkey", &hovered)
+                            .env("nnn", &hovered)
+                            .current_dir(&dir)
+                            .status();
+                        let _ = terminal::enable_raw_mode();
+                        let _ = execute!(out, EnterAlternateScreen, Hide);
+                        app.refresh_all_tabs();
+                    }
+                }
+                KeyCode::Backspace => {
+                    app.input_buffer.pop();
+                }
+                KeyCode::Char(c) => app.input_buffer.push(c),
+                _ => {}
             }
             Ok(false)
         }
@@ -366,6 +466,35 @@ fn handle_normal(
             let label = tab.sort_mode.label();
             tab.refresh();
             tab.status_msg = format!("Sort: {}", label);
+        }
+        KeyCode::Char('z') => {
+            let tab = app.current();
+            tab.sort_reverse = !tab.sort_reverse;
+            let rev = tab.sort_reverse;
+            tab.refresh();
+            tab.status_msg = if rev { "Sort: reversed".to_string() } else { "Sort: normal".to_string() };
+        }
+        KeyCode::Char('b') => {
+            app.mode = InputMode::Bookmark;
+        }
+        KeyCode::Char('c') => {
+            app.duplicate_current();
+        }
+        KeyCode::Char('*') => {
+            app.toggle_executable();
+        }
+        KeyCode::Char(':') => {
+            app.input_buffer.clear();
+            app.mode = InputMode::ShellCmd;
+        }
+        KeyCode::Char('X') => {
+            if !app.selection.is_empty() {
+                app.trash_sel = true;
+                app.mode = InputMode::ConfirmPermDelete;
+            } else if !app.tabs[app.active_tab].entries.is_empty() {
+                app.trash_sel = false;
+                app.mode = InputMode::ConfirmPermDelete;
+            }
         }
         KeyCode::Char('y') => {
             let paths: Vec<String> = if !app.selection.is_empty() {

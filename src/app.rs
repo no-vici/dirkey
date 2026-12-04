@@ -20,6 +20,9 @@ pub enum InputMode {
     Rename,
     ConfirmTrashScope,
     ConfirmTrash,
+    ConfirmPermDelete,
+    Bookmark,
+    ShellCmd,
     ArchiveAction,
     PluginSelect,
 }
@@ -42,6 +45,7 @@ pub struct TabContext {
     pub show_hidden: bool,
     pub detail_mode: bool,
     pub sort_mode: SortMode,
+    pub sort_reverse: bool,
     pub filter_query: String,
     pub status_msg: String,
 }
@@ -58,6 +62,7 @@ impl TabContext {
             show_hidden: false,
             detail_mode: false,
             sort_mode: SortMode::Name,
+            sort_reverse: false,
             filter_query: String::new(),
             status_msg: String::new(),
         };
@@ -66,7 +71,7 @@ impl TabContext {
     }
 
     pub fn refresh(&mut self) {
-        match fs_ops::read_directory(&self.current_dir, self.show_hidden, self.sort_mode) {
+        match fs_ops::read_directory(&self.current_dir, self.show_hidden, self.sort_mode, self.sort_reverse) {
             Ok(items) => {
                 self.all_entries = items;
                 self.apply_filter();
@@ -148,6 +153,8 @@ pub struct App {
     pub input_buffer: String,
     pub selection: HashSet<PathBuf>,
     pub plugins: Vec<(String, PathBuf)>,
+    pub bookmarks: Vec<(char, PathBuf)>,
+    pub picker_output: Option<String>,
 }
 
 impl App {
@@ -165,6 +172,8 @@ impl App {
             input_buffer: String::new(),
             selection: HashSet::new(),
             plugins: Vec::new(),
+            bookmarks: load_bookmarks(),
+            picker_output: None,
         }
     }
 
@@ -410,6 +419,103 @@ impl App {
         }
         Ok(())
     }
+    pub fn perm_delete_targets(&mut self) {
+        self.mode = InputMode::Normal;
+        let targets: Vec<PathBuf> = if self.trash_sel && !self.selection.is_empty() {
+            self.selection.iter().cloned().collect()
+        } else if let Some(item) = self.tabs[self.active_tab].entries.get(self.tabs[self.active_tab].cursor) {
+            vec![item.path.clone()]
+        } else {
+            return;
+        };
+        let mut deleted = 0;
+        let mut last_err = None;
+        for path in &targets {
+            match fs_ops::remove_recursive(path) {
+                Ok(_) => {
+                    self.selection.remove(path);
+                    deleted += 1;
+                }
+                Err(e) => last_err = Some(format!("Delete failed: {}", e)),
+            }
+        }
+        self.refresh_all_tabs();
+        self.current().status_msg = match last_err {
+            Some(err) => err,
+            None => format!("Deleted {} item(s) permanently", deleted),
+        };
+    }
+
+    pub fn duplicate_current(&mut self) {
+        let item = match self.tabs[self.active_tab].entries.get(self.tabs[self.active_tab].cursor) {
+            Some(it) => it.clone(),
+            None => return,
+        };
+        let mut dest = item.path.with_file_name(format!("{}.copy", item.name));
+        let mut idx = 1usize;
+        while dest.exists() {
+            dest = item.path.with_file_name(format!("{}.copy{}", item.name, idx));
+            idx += 1;
+        }
+        let res = fs_ops::copy_recursive(&item.path, &dest);
+        self.refresh_all_tabs();
+        self.current().status_msg = match res {
+            Ok(_) => format!("Duplicated: {}", dest.file_name().unwrap_or_default().to_string_lossy()),
+            Err(e) => format!("Duplicate failed: {}", e),
+        };
+    }
+
+    pub fn toggle_executable(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let item = match self.tabs[self.active_tab].entries.get(self.tabs[self.active_tab].cursor) {
+            Some(it) => it.clone(),
+            None => return,
+        };
+        match fs::metadata(&item.path) {
+            Ok(meta) => {
+                let mut perms = meta.permissions();
+                let mode = perms.mode();
+                let new_mode = if mode & 0o111 != 0 { mode & !0o111 } else { mode | 0o755 };
+                perms.set_mode(new_mode);
+                match fs::set_permissions(&item.path, perms) {
+                    Ok(_) => {
+                        self.refresh_all_tabs();
+                        self.current().status_msg = if new_mode & 0o111 != 0 {
+                            format!("+x: {}", item.name)
+                        } else {
+                            format!("-x: {}", item.name)
+                        };
+                    }
+                    Err(e) => self.current().status_msg = format!("chmod failed: {}", e),
+                }
+            }
+            Err(e) => self.current().status_msg = format!("chmod failed: {}", e),
+        }
+    }
+}
+
+pub fn load_bookmarks() -> Vec<(char, PathBuf)> {
+    let mut list = Vec::new();
+    let raw = std::env::var("NNN_BMS")
+        .or_else(|_| std::env::var("DIRKEY_BMS"))
+        .unwrap_or_default();
+    for part in raw.split(';') {
+        if let Some((k, v)) = part.split_once(':') {
+            if let Some(ch) = k.chars().next() {
+                let expanded = if let Some(rest) = v.strip_prefix("~/") {
+                    if let Some(home) = std::env::var_os("HOME") {
+                        PathBuf::from(home).join(rest)
+                    } else {
+                        PathBuf::from(v)
+                    }
+                } else {
+                    PathBuf::from(v)
+                };
+                list.push((ch, expanded));
+            }
+        }
+    }
+    list
 }
 
 pub fn is_archive(path: &Path) -> bool {

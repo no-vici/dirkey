@@ -97,11 +97,14 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
                 } else {
                     format!("{:>7}", crate::fs_ops::format_size(item.size))
                 };
+                let perm = crate::fs_ops::format_mode(item.mode, item.is_dir, item.is_symlink);
+                let mtime = crate::fs_ops::format_mtime(item.modified);
+                let meta_col = format!("{} {} {}", perm, mtime, sz);
                 let name_part = format!("{}{} {}{}", cursor_char, mark, item.name, suffix);
-                let avail = cols.saturating_sub(sz.len() + 1);
+                let avail = cols.saturating_sub(meta_col.len() + 1);
                 let clipped_name: String = name_part.chars().take(avail).collect();
                 let pad = avail.saturating_sub(clipped_name.chars().count());
-                format!("{}{} {}", clipped_name, " ".repeat(pad), sz)
+                format!("{}{} {}", clipped_name, " ".repeat(pad), meta_col)
             } else {
                 format!("{}{} {}{}", cursor_char, mark, item.name, suffix)
             };
@@ -159,6 +162,35 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             } else {
                 "Move current item to Trash? (y/n)".to_string()
             };
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::ConfirmPermDelete => {
+            queue!(out, SetForegroundColor(Color::Red), SetAttribute(Attribute::Bold))?;
+            let count = if app.trash_sel { app.selection.len() } else { 1 };
+            let line = format!("PERMANENTLY delete {} item(s)? (y/n)", count);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::Bookmark => {
+            queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+            let keys: String = app
+                .bookmarks
+                .iter()
+                .map(|(k, p)| format!("{}:{}", k, p.file_name().and_then(|n| n.to_str()).unwrap_or("/")))
+                .collect::<Vec<_>>()
+                .join("  ");
+            let line = if keys.is_empty() {
+                "No bookmarks (set DIRKEY_BMS)".to_string()
+            } else {
+                format!("Bookmark: {}", keys)
+            };
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::ShellCmd => {
+            queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
+            let line = format!(":{}", app.input_buffer);
             write!(out, "{}", line.chars().take(cols).collect::<String>())?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }

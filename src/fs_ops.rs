@@ -1,6 +1,7 @@
 use std::{
     cmp::Ordering,
     env, fs, io,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -41,6 +42,61 @@ pub struct FileItem {
     pub is_symlink: bool,
     pub size: u64,
     pub modified: u64,
+    pub mode: u32,
+}
+
+pub fn format_mode(mode: u32, is_dir: bool, is_symlink: bool) -> String {
+    let mut s = String::with_capacity(10);
+    s.push(if is_symlink {
+        'l'
+    } else if is_dir {
+        'd'
+    } else {
+        '-'
+    });
+    let bits = [
+        (0o400, 'r'), (0o200, 'w'), (0o100, 'x'),
+        (0o040, 'r'), (0o020, 'w'), (0o010, 'x'),
+        (0o004, 'r'), (0o002, 'w'), (0o001, 'x'),
+    ];
+    for (mask, ch) in bits {
+        s.push(if mode & mask != 0 { ch } else { '-' });
+    }
+    s
+}
+
+pub fn format_mtime(secs: u64) -> String {
+    if secs == 0 {
+        return "---- -- -- --:--".to_string();
+    }
+    // Simple UTC-like calendar breakdown without external crates
+    let days = secs / 86400;
+    let rem = secs % 86400;
+    let hour = rem / 3600;
+    let min = (rem % 3600) / 60;
+
+    let mut y = 1970u64;
+    let mut d = days;
+    loop {
+        let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+        let ydays = if leap { 366 } else { 365 };
+        if d < ydays {
+            break;
+        }
+        d -= ydays;
+        y += 1;
+    }
+    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    let mdays = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let mut m = 1u64;
+    for &md in &mdays {
+        if d < md {
+            break;
+        }
+        d -= md;
+        m += 1;
+    }
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", y, m, d + 1, hour, min)
 }
 
 pub fn format_size(bytes: u64) -> String {
@@ -98,7 +154,12 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     ia.peek().is_some().cmp(&ib.peek().is_some())
 }
 
-pub fn read_directory(dir: &Path, show_hidden: bool, sort_mode: SortMode) -> io::Result<Vec<FileItem>> {
+pub fn read_directory(
+    dir: &Path,
+    show_hidden: bool,
+    sort_mode: SortMode,
+    sort_reverse: bool,
+) -> io::Result<Vec<FileItem>> {
     let read_dir = fs::read_dir(dir)?;
     let mut items = Vec::new();
 
@@ -110,7 +171,7 @@ pub fn read_directory(dir: &Path, show_hidden: bool, sort_mode: SortMode) -> io:
 
         let path = entry.path();
         let metadata = fs::symlink_metadata(&path);
-        let (is_dir, is_symlink, size, modified) = match metadata {
+        let (is_dir, is_symlink, size, modified, mode) = match metadata {
             Ok(m) => {
                 let sym = m.file_type().is_symlink();
                 let target_meta = if sym { fs::metadata(&path).ok() } else { None };
@@ -122,9 +183,10 @@ pub fn read_directory(dir: &Path, show_hidden: bool, sort_mode: SortMode) -> io:
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                (dir, sym, sz, mtime)
+                let perm = m.permissions().mode();
+                (dir, sym, sz, mtime, perm)
             }
-            Err(_) => (false, false, 0, 0),
+            Err(_) => (false, false, 0, 0, 0),
         };
 
         items.push(FileItem {
@@ -134,24 +196,28 @@ pub fn read_directory(dir: &Path, show_hidden: bool, sort_mode: SortMode) -> io:
             is_symlink,
             size,
             modified,
+            mode,
         });
     }
 
     items.sort_by(|a, b| match (a.is_dir, b.is_dir) {
         (true, false) => Ordering::Less,
         (false, true) => Ordering::Greater,
-        _ => match sort_mode {
-            SortMode::Name => natural_cmp(&a.name, &b.name),
-            SortMode::Modified => b.modified.cmp(&a.modified).then_with(|| natural_cmp(&a.name, &b.name)),
-            SortMode::Size => b.size.cmp(&a.size).then_with(|| natural_cmp(&a.name, &b.name)),
-            SortMode::Extension => {
-                let ea = a.path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                let eb = b.path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                ea.to_ascii_lowercase()
-                    .cmp(&eb.to_ascii_lowercase())
-                    .then_with(|| natural_cmp(&a.name, &b.name))
-            }
-        },
+        _ => {
+            let ord = match sort_mode {
+                SortMode::Name => natural_cmp(&a.name, &b.name),
+                SortMode::Modified => b.modified.cmp(&a.modified).then_with(|| natural_cmp(&a.name, &b.name)),
+                SortMode::Size => b.size.cmp(&a.size).then_with(|| natural_cmp(&a.name, &b.name)),
+                SortMode::Extension => {
+                    let ea = a.path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                    let eb = b.path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                    ea.to_ascii_lowercase()
+                        .cmp(&eb.to_ascii_lowercase())
+                        .then_with(|| natural_cmp(&a.name, &b.name))
+                }
+            };
+            if sort_reverse { ord.reverse() } else { ord }
+        }
     });
 
     Ok(items)
