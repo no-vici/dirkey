@@ -463,7 +463,17 @@ fn handle_normal(
     }
 
     match key.code {
-        KeyCode::Char('q') => return Ok(true),
+        KeyCode::Char('q') => {
+            let active_count = app.tabs.iter().filter(|t| t.active).count();
+            if active_count > 1 {
+                app.tabs[app.active_tab].active = false;
+                if let Some(next_idx) = app.tabs.iter().position(|t| t.active) {
+                    app.active_tab = next_idx;
+                }
+                return Ok(false);
+            }
+            return Ok(true);
+        }
         KeyCode::Char('Q') => {
             let dir = app.tabs[app.active_tab].current_dir.clone();
             write_lastd(&dir);
@@ -472,14 +482,17 @@ fn handle_normal(
         KeyCode::Char(c @ '1'..='8') => {
             let idx = (c as usize) - ('1' as usize);
             if idx < MAX_TABS {
+                app.tabs[idx].active = true;
                 app.active_tab = idx;
             }
         }
         KeyCode::Tab => {
             app.active_tab = (app.active_tab + 1) % MAX_TABS;
+            app.tabs[app.active_tab].active = true;
         }
         KeyCode::BackTab => {
             app.active_tab = (app.active_tab + MAX_TABS - 1) % MAX_TABS;
+            app.tabs[app.active_tab].active = true;
         }
         KeyCode::Char('d') => {
             let tab = app.current();

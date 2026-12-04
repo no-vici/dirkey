@@ -37,6 +37,7 @@ pub enum NewItemKind {
 }
 
 pub struct TabContext {
+    pub active: bool,
     pub current_dir: PathBuf,
     pub prev_dir: Option<PathBuf>,
     pub all_entries: Vec<FileItem>,
@@ -54,6 +55,7 @@ pub struct TabContext {
 impl TabContext {
     pub fn new(dir: PathBuf) -> Self {
         let mut ctx = Self {
+            active: false,
             current_dir: dir,
             prev_dir: None,
             all_entries: Vec::new(),
@@ -163,8 +165,10 @@ pub struct App {
 impl App {
     pub fn new(start_dir: PathBuf) -> Self {
         let mut tabs = Vec::with_capacity(MAX_TABS);
-        for _ in 0..MAX_TABS {
-            tabs.push(TabContext::new(start_dir.clone()));
+        for i in 0..MAX_TABS {
+            let mut tab = TabContext::new(start_dir.clone());
+            tab.active = i == 0;
+            tabs.push(tab);
         }
         Self {
             tabs,
@@ -311,7 +315,7 @@ impl App {
     pub fn trash_targets(&mut self) {
         self.mode = InputMode::Normal;
 
-        let targets: Vec<PathBuf> = if !self.selection.is_empty() {
+        let targets: Vec<PathBuf> = if self.trash_sel && !self.selection.is_empty() {
             self.selection.iter().cloned().collect()
         } else if let Some(item) = self.tabs[self.active_tab]
             .entries
@@ -508,7 +512,7 @@ impl App {
         if let Ok(out) = std::process::Command::new("stat").arg(&item.path).output() {
             let text = String::from_utf8_lossy(&out.stdout);
             for line in text.lines() {
-                self.file_info_lines.push(line.to_string());
+                self.file_info_lines.push(line.replace('\t', "    "));
             }
         }
         if let Ok(out) = std::process::Command::new("file").arg("-b").arg(&item.path).output() {

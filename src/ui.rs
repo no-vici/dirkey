@@ -32,6 +32,10 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             )?;
             write!(out, " {} ", i + 1)?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        } else if app.tabs[i].active {
+            queue!(out, SetForegroundColor(Color::White))?;
+            write!(out, " {} ", i + 1)?;
+            queue!(out, ResetColor)?;
         } else {
             queue!(out, SetForegroundColor(Color::DarkGrey))?;
             write!(out, " {} ", i + 1)?;
@@ -129,13 +133,15 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             .get(tab.cursor)
             .map(|e| e.name.as_str())
             .unwrap_or("Info");
+        let title_clipped: String = title.chars().take(inner_w.saturating_sub(2)).collect();
+        let title_len = title_clipped.chars().count();
         let top_border = format!(
-            "┌─ {} {}┐",
-            title.chars().take(inner_w.saturating_sub(2)).collect::<String>(),
-            "─".repeat(box_w.saturating_sub(4 + title.chars().count().min(inner_w.saturating_sub(2))))
+            "╭─ {} {}╮",
+            title_clipped,
+            "─".repeat(box_w.saturating_sub(5 + title_len))
         );
         queue!(out, MoveTo(start_x, start_y), SetForegroundColor(Color::Cyan))?;
-        write!(out, "{}", top_border.chars().take(box_w).collect::<String>())?;
+        write!(out, "{}", top_border)?;
         queue!(out, ResetColor)?;
 
         for i in 0..inner_h {
@@ -150,7 +156,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             write!(out, "│ {}{} │", clipped, " ".repeat(pad))?;
         }
 
-        let bot_border = format!("└{}┘", "─".repeat(box_w.saturating_sub(2)));
+        let bot_border = format!("╰{}╯", "─".repeat(box_w.saturating_sub(2)));
         queue!(out, MoveTo(start_x, start_y + 1 + inner_h as u16), SetForegroundColor(Color::Cyan))?;
         write!(out, "{}", bot_border)?;
         queue!(out, ResetColor)?;

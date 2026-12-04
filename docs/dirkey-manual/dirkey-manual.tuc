@@ -126,6 +126,38 @@ utilitydata.structures.sections.collected={
   ["separatorset"]="default",
   ["set"]="all",
  },
+ {
+  ["block"]="bodypart",
+  ["conversionset"]="default",
+  ["language"]="en",
+  ["numbers"]=9,
+  ["separatorset"]="default",
+  ["set"]="all",
+ },
+ {
+  ["block"]="bodypart",
+  ["conversionset"]="default",
+  ["language"]="en",
+  ["numbers"]=10,
+  ["separatorset"]="default",
+  ["set"]="all",
+ },
+ {
+  ["block"]="bodypart",
+  ["conversionset"]="default",
+  ["language"]="en",
+  ["numbers"]=11,
+  ["separatorset"]="default",
+  ["set"]="all",
+ },
+ {
+  ["block"]="bodypart",
+  ["conversionset"]="default",
+  ["language"]="en",
+  ["numbers"]=12,
+  ["separatorset"]="default",
+  ["set"]="all",
+ },
 }
 
 if not utilitydata.structures then utilitydata.structures = { } end
@@ -160,7 +192,7 @@ utilitydata.structures.counters.collected={
   { 0, 0 },
  },
  ["itemgroup:itemize"]={
-  { 0, 0, 9, 3, 5, 5, 2, 3 },
+  { 0, 0, 9, 3, 5, 4, 2, 9, 5, 3, 2, 3 },
  },
  ["itemgroup:itemize:note"]={
   { 0, 0 },
@@ -178,10 +210,10 @@ utilitydata.structures.counters.collected={
   { 0 },
  },
  ["realpage"]={
-  { 4 },
+  { 5 },
  },
  ["subpage"]={
-  { 4 },
+  { 5 },
  },
  ["table"]={
   { 0, 0 },
@@ -190,7 +222,7 @@ utilitydata.structures.counters.collected={
   { 0 },
  },
  ["userpage"]={
-  { 4 },
+  { 5 },
  },
 }
 
@@ -199,8 +231,8 @@ if not utilitydata.structures.lists then utilitydata.structures.lists = { } end
 
 utilitydata.structures.lists.collected={
  {
-  ["metadata"]=9,
-  ["numberdata"]=11,
+  ["metadata"]=13,
+  ["numberdata"]=15,
   ["references"]={
    ["internal"]=1,
    ["realpage"]=1,
@@ -213,8 +245,8 @@ utilitydata.structures.lists.collected={
   },
  },
  {
-  ["metadata"]=12,
-  ["numberdata"]=13,
+  ["metadata"]=16,
+  ["numberdata"]=17,
   ["references"]={
    ["block"]="bodypart",
    ["internal"]=2,
@@ -229,8 +261,8 @@ utilitydata.structures.lists.collected={
   },
  },
  {
-  ["metadata"]=12,
-  ["numberdata"]=14,
+  ["metadata"]=16,
+  ["numberdata"]=18,
   ["references"]={
    ["block"]="bodypart",
    ["internal"]=3,
@@ -245,8 +277,8 @@ utilitydata.structures.lists.collected={
   },
  },
  {
-  ["metadata"]=12,
-  ["numberdata"]=15,
+  ["metadata"]=16,
+  ["numberdata"]=19,
   ["references"]={
    ["block"]="bodypart",
    ["internal"]=4,
@@ -261,13 +293,45 @@ utilitydata.structures.lists.collected={
   },
  },
  {
-  ["metadata"]=12,
-  ["numberdata"]=16,
+  ["metadata"]=16,
+  ["numberdata"]=20,
   ["references"]={
    ["block"]="bodypart",
    ["internal"]=5,
    ["realpage"]=2,
    ["section"]=4,
+   ["used"]="fit",
+  },
+  ["titledata"]={
+   ["bookmark"]="View, Sorting, and File Info",
+   ["label"]="section",
+   ["title"]="View, Sorting, and File Info",
+  },
+ },
+ {
+  ["metadata"]=16,
+  ["numberdata"]=21,
+  ["references"]={
+   ["block"]="bodypart",
+   ["internal"]=6,
+   ["realpage"]=2,
+   ["section"]=5,
+   ["used"]="fit",
+  },
+  ["titledata"]={
+   ["bookmark"]="Bookmarks and Quick Navigation",
+   ["label"]="section",
+   ["title"]="Bookmarks and Quick Navigation",
+  },
+ },
+ {
+  ["metadata"]=16,
+  ["numberdata"]=22,
+  ["references"]={
+   ["block"]="bodypart",
+   ["internal"]=7,
+   ["realpage"]=3,
+   ["section"]=6,
    ["used"]="fit",
   },
   ["titledata"]={
@@ -277,13 +341,45 @@ utilitydata.structures.lists.collected={
   },
  },
  {
-  ["metadata"]=12,
-  ["numberdata"]=17,
+  ["metadata"]=16,
+  ["numberdata"]=23,
   ["references"]={
    ["block"]="bodypart",
-   ["internal"]=6,
-   ["realpage"]=2,
-   ["section"]=5,
+   ["internal"]=8,
+   ["realpage"]=3,
+   ["section"]=7,
+   ["used"]="fit",
+  },
+  ["titledata"]={
+   ["bookmark"]="External Tools, Subshell, and File Picker",
+   ["label"]="section",
+   ["title"]="External Tools, Subshell, and File Picker",
+  },
+ },
+ {
+  ["metadata"]=16,
+  ["numberdata"]=24,
+  ["references"]={
+   ["block"]="bodypart",
+   ["internal"]=9,
+   ["realpage"]=4,
+   ["section"]=8,
+   ["used"]="fit",
+  },
+  ["titledata"]={
+   ["bookmark"]="Beginner’s Workflow",
+   ["label"]="section",
+   ["title"]="Beginner's Workflow",
+  },
+ },
+ {
+  ["metadata"]=16,
+  ["numberdata"]=25,
+  ["references"]={
+   ["block"]="bodypart",
+   ["internal"]=10,
+   ["realpage"]=4,
+   ["section"]=9,
    ["used"]="fit",
   },
   ["titledata"]={
@@ -293,13 +389,13 @@ utilitydata.structures.lists.collected={
   },
  },
  {
-  ["metadata"]=12,
-  ["numberdata"]=18,
+  ["metadata"]=16,
+  ["numberdata"]=26,
   ["references"]={
    ["block"]="bodypart",
-   ["internal"]=7,
-   ["realpage"]=3,
-   ["section"]=6,
+   ["internal"]=11,
+   ["realpage"]=4,
+   ["section"]=10,
    ["used"]="fit",
   },
   ["titledata"]={
@@ -309,13 +405,13 @@ utilitydata.structures.lists.collected={
   },
  },
  {
-  ["metadata"]=12,
-  ["numberdata"]=19,
+  ["metadata"]=16,
+  ["numberdata"]=27,
   ["references"]={
    ["block"]="bodypart",
-   ["internal"]=8,
-   ["realpage"]=3,
-   ["section"]=7,
+   ["internal"]=12,
+   ["realpage"]=4,
+   ["section"]=11,
    ["used"]="fit",
   },
   ["titledata"]={
@@ -325,13 +421,13 @@ utilitydata.structures.lists.collected={
   },
  },
  {
-  ["metadata"]=12,
-  ["numberdata"]=20,
+  ["metadata"]=16,
+  ["numberdata"]=28,
   ["references"]={
    ["block"]="bodypart",
-   ["internal"]=9,
-   ["realpage"]=3,
-   ["section"]=8,
+   ["internal"]=13,
+   ["realpage"]=5,
+   ["section"]=12,
    ["used"]="fit",
   },
   ["titledata"]={
@@ -349,29 +445,36 @@ utilitydata.structures.pages.collected={
  {
   ["block"]="bodypart",
   ["number"]=1,
-  ["numberdata"]=21,
-  ["prefixdata"]=22,
+  ["numberdata"]=29,
+  ["prefixdata"]=30,
   ["state"]="start",
  },
  {
   ["block"]="bodypart",
   ["number"]=2,
-  ["numberdata"]=21,
-  ["prefixdata"]=22,
+  ["numberdata"]=29,
+  ["prefixdata"]=30,
   ["state"]="start",
  },
  {
   ["block"]="bodypart",
   ["number"]=3,
-  ["numberdata"]=21,
-  ["prefixdata"]=22,
+  ["numberdata"]=29,
+  ["prefixdata"]=30,
   ["state"]="start",
  },
  {
   ["block"]="bodypart",
   ["number"]=4,
-  ["numberdata"]=21,
-  ["prefixdata"]=22,
+  ["numberdata"]=29,
+  ["prefixdata"]=30,
+  ["state"]="start",
+ },
+ {
+  ["block"]="bodypart",
+  ["number"]=5,
+  ["numberdata"]=29,
+  ["prefixdata"]=30,
   ["state"]="start",
  },
 }
@@ -411,7 +514,19 @@ utilitydata.structures.itemgroups.collected={
    { 5, 0 },
   },
   {
+   { 4, 0 },
+  },
+  {
+   { 2, 0 },
+  },
+  {
+   { 9, 0 },
+  },
+  {
    { 5, 0 },
+  },
+  {
+   { 3, 0 },
   },
   {
    { 2, 0 },
@@ -476,6 +591,10 @@ utilitydata.job.packed={
   { 0, 0, 6 },
   { 0, 0, 7 },
   { 0, 0, 8 },
+  { 0, 0, 9 },
+  { 0, 0, 10 },
+  { 0, 0, 11 },
+  { 0, 0, 12 },
   {
    ["catcodes"]=9,
    ["coding"]="tex",
@@ -490,7 +609,7 @@ utilitydata.job.packed={
    ["conversionset"]="default",
    ["hidenumber"]=true,
    ["language"]="en",
-   ["numbers"]=10,
+   ["numbers"]=14,
    ["separatorset"]="default",
    ["set"]="all",
   },
@@ -563,6 +682,38 @@ utilitydata.job.packed={
    ["conversionset"]="default",
    ["language"]="en",
    ["numbers"]=8,
+   ["separatorset"]="default",
+   ["set"]="all",
+  },
+  {
+   ["block"]="bodypart",
+   ["conversionset"]="default",
+   ["language"]="en",
+   ["numbers"]=9,
+   ["separatorset"]="default",
+   ["set"]="all",
+  },
+  {
+   ["block"]="bodypart",
+   ["conversionset"]="default",
+   ["language"]="en",
+   ["numbers"]=10,
+   ["separatorset"]="default",
+   ["set"]="all",
+  },
+  {
+   ["block"]="bodypart",
+   ["conversionset"]="default",
+   ["language"]="en",
+   ["numbers"]=11,
+   ["separatorset"]="default",
+   ["set"]="all",
+  },
+  {
+   ["block"]="bodypart",
+   ["conversionset"]="default",
+   ["language"]="en",
+   ["numbers"]=12,
    ["separatorset"]="default",
    ["set"]="all",
   },
