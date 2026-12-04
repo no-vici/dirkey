@@ -87,7 +87,7 @@ impl TabContext {
                             item.size = fs_ops::dir_size_bytes(&item.path);
                         }
                     }
-                    items.sort_by(|a, b| b.size.cmp(&a.size));
+                    items.sort_by_key(|a| std::cmp::Reverse(a.size));
                 }
                 self.all_entries = items;
                 self.apply_filter();
@@ -600,14 +600,13 @@ impl App {
                 self.file_info_lines.push(line.to_string());
             }
         }
-        if item.is_dir {
-            if let Ok(out) = std::process::Command::new("du").args(["-sh"]).arg(&item.path).output() {
+        if item.is_dir
+            && let Ok(out) = std::process::Command::new("du").args(["-sh"]).arg(&item.path).output() {
                 let text = String::from_utf8_lossy(&out.stdout);
                 if let Some(sz) = text.split_whitespace().next() {
                     self.file_info_lines.push(format!("Total size: {}", sz));
                 }
             }
-        }
         if self.file_info_lines.is_empty() {
             self.file_info_lines.push(format!("File: {}", item.path.display()));
         }
@@ -677,8 +676,8 @@ impl App {
 
         let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
         for (old_path, new_name) in targets.iter().zip(new_names.iter()) {
-            if let Some(old_name) = old_path.file_name().and_then(|n| n.to_str()) {
-                if old_name != new_name {
+            if let Some(old_name) = old_path.file_name().and_then(|n| n.to_str())
+                && old_name != new_name {
                     let dst = old_path.with_file_name(new_name);
                     if fs::symlink_metadata(&dst).is_ok() && !targets.contains(&dst) {
                         self.current().status_msg = format!("Batch rename aborted: '{}' exists", new_name);
@@ -686,7 +685,6 @@ impl App {
                     }
                     pairs.push((old_path.clone(), dst));
                 }
-            }
         }
 
         if pairs.is_empty() {
@@ -728,8 +726,8 @@ pub fn load_bookmarks() -> Vec<(char, PathBuf)> {
         .or_else(|_| std::env::var("DIRKEY_BMS"))
         .unwrap_or_default();
     for part in raw.split(';') {
-        if let Some((k, v)) = part.split_once(':') {
-            if let Some(ch) = k.chars().next() {
+        if let Some((k, v)) = part.split_once(':')
+            && let Some(ch) = k.chars().next() {
                 let expanded = if let Some(rest) = v.strip_prefix("~/") {
                     if let Some(home) = std::env::var_os("HOME") {
                         PathBuf::from(home).join(rest)
@@ -741,7 +739,6 @@ pub fn load_bookmarks() -> Vec<(char, PathBuf)> {
                 };
                 list.push((ch, expanded));
             }
-        }
     }
     list
 }

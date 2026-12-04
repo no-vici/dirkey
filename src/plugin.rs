@@ -132,11 +132,10 @@ pub fn execute_plugin(
         .env("NNN_SEL", &sel_file)
         .env("DIRKEY_SEL", &sel_file);
 
-    if let Some(name) = hovered_name {
-        if !name.is_empty() {
+    if let Some(name) = hovered_name
+        && !name.is_empty() {
             cmd.arg(name);
         }
-    }
 
     let status = cmd.status();
 
@@ -144,11 +143,10 @@ pub fn execute_plugin(
     execute!(out, EnterAlternateScreen, Hide)?;
 
     // Unblock reader ONLY if it hasn't finished yet (e.g., plugin never opened the pipe)
-    if !reader_done.load(Ordering::Acquire) {
-        if let Ok(w) = fs::OpenOptions::new().write(true).open(&pipe_file) {
+    if !reader_done.load(Ordering::Acquire)
+        && let Ok(w) = fs::OpenOptions::new().write(true).open(&pipe_file) {
             drop(w);
         }
-    }
     let data = reader.join().unwrap_or_default();
 
     let mut target_dir = None;

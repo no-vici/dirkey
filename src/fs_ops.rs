@@ -78,7 +78,7 @@ pub fn format_mtime(secs: u64) -> String {
     let mut y = 1970u64;
     let mut d = days;
     loop {
-        let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+        let leap = (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400);
         let ydays = if leap { 366 } else { 365 };
         if d < ydays {
             break;
@@ -86,7 +86,7 @@ pub fn format_mtime(secs: u64) -> String {
         d -= ydays;
         y += 1;
     }
-    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    let leap = (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400);
     let mdays = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     let mut m = 1u64;
     for &md in &mdays {
@@ -297,11 +297,9 @@ pub fn move_to_trash(src: &Path) -> io::Result<()> {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
-        {
-            if status.success() {
+            && status.success() {
                 return Ok(());
             }
-        }
     } else {
         if let Ok(status) = std::process::Command::new("trash-put")
             .arg(src)
@@ -309,11 +307,9 @@ pub fn move_to_trash(src: &Path) -> io::Result<()> {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
-        {
-            if status.success() {
+            && status.success() {
                 return Ok(());
             }
-        }
         if let Ok(status) = std::process::Command::new("gio")
             .args(["trash"])
             .arg(src)
@@ -321,11 +317,9 @@ pub fn move_to_trash(src: &Path) -> io::Result<()> {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
-        {
-            if status.success() {
+            && status.success() {
                 return Ok(());
             }
-        }
     }
 
     // 2. Built-in fallback
@@ -434,7 +428,7 @@ fn format_iso8601_utc(secs: u64) -> String {
     let mut y = 1970u64;
     let mut d = days;
     loop {
-        let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+        let leap = (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400);
         let ydays = if leap { 366 } else { 365 };
         if d < ydays {
             break;
@@ -442,7 +436,7 @@ fn format_iso8601_utc(secs: u64) -> String {
         d -= ydays;
         y += 1;
     }
-    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    let leap = (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400);
     let mdays = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     let mut m = 1u64;
     for &md in &mdays {

@@ -50,7 +50,7 @@ fn install_panic_hook() {
     }));
 }
 
-fn write_lastd(dir: &PathBuf) {
+fn write_lastd(dir: &std::path::Path) {
     let lastd_path = env::var_os("DIRKEY_LASTD")
         .map(PathBuf::from)
         .or_else(|| {
@@ -298,8 +298,8 @@ fn handle_key(
         }
         InputMode::Bookmark => {
             app.mode = InputMode::Normal;
-            if let KeyCode::Char(c) = key.code {
-                if let Some((_, dest)) = app.bookmarks.iter().find(|(k, _)| *k == c).cloned() {
+            if let KeyCode::Char(c) = key.code
+                && let Some((_, dest)) = app.bookmarks.iter().find(|(k, _)| *k == c).cloned() {
                     if dest.is_dir() {
                         let tab = app.current();
                         tab.prev_dir = Some(tab.current_dir.clone());
@@ -312,7 +312,6 @@ fn handle_key(
                         app.current().status_msg = format!("Bookmark '{}' not found", c);
                     }
                 }
-            }
             Ok(false)
         }
         InputMode::ShellCmd => {
@@ -581,11 +580,10 @@ fn handle_normal(
                 let tab = app.current();
                 let keep = tab.entries.get(tab.cursor).map(|e| e.path.clone());
                 tab.refresh();
-                if let Some(p) = keep {
-                    if let Some(i) = tab.entries.iter().position(|e| e.path == p) {
+                if let Some(p) = keep
+                    && let Some(i) = tab.entries.iter().position(|e| e.path == p) {
                         tab.cursor = i;
                     }
-                }
                 tab.status_msg = "Refreshed".to_string();
                 return Ok(false);
             }
@@ -743,8 +741,8 @@ fn handle_normal(
                     .iter()
                     .any(|cmd| {
                         let mut parts = cmd.split_whitespace();
-                        if let Some(bin) = parts.next() {
-                            if let Ok(mut child) = std::process::Command::new(bin)
+                        if let Some(bin) = parts.next()
+                            && let Ok(mut child) = std::process::Command::new(bin)
                                 .args(parts)
                                 .stdin(std::process::Stdio::piped())
                                 .stdout(std::process::Stdio::null())
@@ -756,7 +754,6 @@ fn handle_normal(
                                 }
                                 return child.wait().map(|s| s.success()).unwrap_or(false);
                             }
-                        }
                         false
                     });
                 app.current().status_msg = if copied {
@@ -775,12 +772,10 @@ fn handle_normal(
                 .entries
                 .get(app.tabs[app.active_tab].cursor)
                 .cloned()
-            {
-                if !item.is_dir {
+                && !item.is_dir {
                     plugin::open_in_editor(out, &item.path)?;
                     app.current().refresh();
                 }
-            }
         }
         KeyCode::Char('g') | KeyCode::Home => {
             app.current().cursor = 0;

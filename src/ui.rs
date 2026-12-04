@@ -24,7 +24,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
     queue!(out, BeginSynchronizedUpdate, MoveTo(0, 0), Clear(ClearType::CurrentLine))?;
 
     // 1. Thanh Tabs [1..8] + Đường dẫn hiện tại
-    for i in 0..MAX_TABS {
+    for (i, tab_item) in app.tabs.iter().enumerate().take(MAX_TABS) {
         if i == active_idx {
             queue!(
                 out,
@@ -33,7 +33,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             )?;
             write!(out, " {} ", i + 1)?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
-        } else if app.tabs[i].active {
+        } else if tab_item.active {
             queue!(out, SetForegroundColor(Color::White))?;
             write!(out, " {} ", i + 1)?;
             queue!(out, ResetColor)?;
