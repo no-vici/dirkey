@@ -537,10 +537,10 @@ impl App {
                     Err(e)
                 }
             })?;
-            self.selection.remove(src);
         } else {
             fs_ops::copy_recursive(src, dest)?;
         }
+        self.selection.remove(src);
         self.paste_done += 1;
         Ok(())
     }
