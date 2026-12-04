@@ -3,7 +3,7 @@ use crossterm::{
     cursor::MoveTo,
     queue,
     style::{Attribute, Color, ResetColor, SetAttribute, SetForegroundColor},
-    terminal::{self, Clear, ClearType},
+    terminal::{self, BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate},
 };
 use std::io::{self, BufWriter, Write};
 
@@ -142,9 +142,9 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         let inner_w = box_w.saturating_sub(4);
         let inner_h = box_h.saturating_sub(2);
 
-        let title = tab
+        let title = app.tabs[active_idx]
             .entries
-            .get(tab.cursor)
+            .get(cur_cursor)
             .map(|e| e.name.as_str())
             .unwrap_or("Info");
         let title_clipped: String = title.chars().take(inner_w.saturating_sub(2)).collect();
@@ -179,6 +179,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
     let status_y = (rows - 1) as u16;
     queue!(out, MoveTo(0, status_y), Clear(ClearType::CurrentLine))?;
 
+    let tab = &app.tabs[active_idx];
     match app.mode {
         InputMode::Filter => {
             queue!(out, SetForegroundColor(Color::Green), SetAttribute(Attribute::Bold))?;
@@ -297,7 +298,77 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         }
     }
 
+    queue!(out, EndSynchronizedUpdate)?;
     out.flush()
+}
+
+fn render_entry_row(
+    tab: &crate::app::TabContext,
+    selection: &std::collections::HashSet<std::path::PathBuf>,
+    row: usize,
+    cols: usize,
+    out: &mut BufWriter<io::Stdout>,
+) -> io::Result<()> {
+    let y = (row + 1) as u16;
+    queue!(out, MoveTo(0, y), Clear(ClearType::CurrentLine))?;
+
+    let entry_idx = tab.scroll_offset + row;
+    if let Some(item) = tab.entries.get(entry_idx) {
+        let is_hovered = entry_idx == tab.cursor;
+        let is_marked = selection.contains(&item.path);
+        let is_exec = !item.is_dir && !item.is_symlink && (item.mode & 0o111 != 0);
+
+        if is_hovered {
+            queue!(out, SetAttribute(Attribute::Reverse))?;
+        }
+
+        if is_marked {
+            queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
+        } else if item.is_dir {
+            queue!(out, SetForegroundColor(Color::Blue), SetAttribute(Attribute::Bold))?;
+        } else if item.is_symlink {
+            queue!(out, SetForegroundColor(Color::Cyan))?;
+        } else if is_exec {
+            queue!(out, SetForegroundColor(Color::Green), SetAttribute(Attribute::Bold))?;
+        } else if let Some(ext_color) = extension_color(&item.name) {
+            queue!(out, SetForegroundColor(ext_color))?;
+        }
+
+        let mark = if is_marked { "+" } else { " " };
+        let cursor_char = if is_hovered { ">" } else { " " };
+        let suffix = if item.is_dir {
+            "/"
+        } else if item.is_symlink {
+            "@"
+        } else if is_exec {
+            "*"
+        } else {
+            ""
+        };
+
+        let display_line = if tab.detail_mode {
+            let sz = if item.is_dir {
+                "  <DIR>".to_string()
+            } else {
+                format!("{:>7}", crate::fs_ops::format_size(item.size))
+            };
+            let perm = crate::fs_ops::format_mode(item.mode, item.is_dir, item.is_symlink);
+            let mtime = crate::fs_ops::format_mtime(item.modified);
+            let meta_col = format!("{} {} {}", perm, mtime, sz);
+            let name_part = format!("{}{} {}{}", cursor_char, mark, item.name, suffix);
+            let avail = cols.saturating_sub(meta_col.len() + 1);
+            let clipped_name: String = name_part.chars().take(avail).collect();
+            let pad = avail.saturating_sub(clipped_name.chars().count());
+            format!("{}{} {}", clipped_name, " ".repeat(pad), meta_col)
+        } else {
+            format!("{}{} {}{}", cursor_char, mark, item.name, suffix)
+        };
+        let clipped: String = display_line.chars().take(cols).collect();
+
+        write!(out, "{}", clipped)?;
+        queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+    }
+    Ok(())
 }
 
 fn extension_color(name: &str) -> Option<Color> {
