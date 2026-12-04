@@ -523,6 +523,14 @@ impl App {
                 self.file_info_lines.push(line.to_string());
             }
         }
+        if item.is_dir {
+            if let Ok(out) = std::process::Command::new("du").args(["-sh"]).arg(&item.path).output() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                if let Some(sz) = text.split_whitespace().next() {
+                    self.file_info_lines.push(format!("Total size: {}", sz));
+                }
+            }
+        }
         if self.file_info_lines.is_empty() {
             self.file_info_lines.push(format!("File: {}", item.path.display()));
         }
