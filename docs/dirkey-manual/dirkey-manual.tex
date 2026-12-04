@@ -136,7 +136,7 @@ Dirkey provides 8 independent tab contexts displayed in the top bar:
 \section{File Operations}
 
 \startitemize
-  \item \keystroke{n}: create a new file (or directory if the name ends with \type{/}).
+  \item \keystroke{n}: open the creation prompt (\type{['f'ile]/'d'ir/'s'ym/'h'ard?}) to create a file, directory, symlink, or hardlink.
   \item \keystroke{r}: rename the item under the cursor.
   \item \keystroke{x}: move the selection (or hovered item) to Trash after confirmation (\keystroke{y}/\keystroke{Y}).
   \item \keystroke{p}: copy selected items into the current directory.
@@ -186,12 +186,14 @@ release binary and install it to \type{/usr/local/bin/dirkey} along with
 \NC \keystroke{g} / \keystroke{G} \NC Jump to first / last entry \NC\NR
 \NC \keycombo{Ctrl+d} / \keycombo{Ctrl+u} \NC Jump down / up 10 entries \NC\NR
 \NC \keystroke{\~{}} / \keystroke{.} \NC Jump to \type{\$HOME} / Toggle hidden files \NC\NR
-\NC \keystroke{1}--\keystroke{8} \NC Switch between tab contexts 1--8 \NC\NR
+\NC \keystroke{1}--\keystroke{8} / \keystroke{Tab} \NC Switch between tab contexts 1--8 \NC\NR
+\NC \keystroke{d} / \keystroke{t} \NC Toggle detail mode / Cycle sort mode \NC\NR
 \NC \keystroke{/} \NC Live filter (\keystroke{Enter} keep, \keystroke{Esc} clear) \NC\NR
 \NC \keystroke{Space} / \keystroke{a} / \keystroke{A} \NC Toggle select / Select all / Invert selection \NC\NR
-\NC \keycombo{Ctrl+a} \NC Clear selection \NC\NR
-\NC \keystroke{n} / \keystroke{r} / \keystroke{x} \NC New file or dir (\type{/}) / Rename / Trash \NC\NR
+\NC \keycombo{Ctrl+a} / \keystroke{y} \NC Clear selection / Yank path(s) to clipboard \NC\NR
+\NC \keystroke{n} / \keystroke{r} / \keystroke{x} \NC New (\type{f/d/s/h}) / Rename / Trash \NC\NR
 \NC \keystroke{p} / \keystroke{v} \NC Copy / Move selected items here \NC\NR
+\NC \keystroke{e} / \keystroke{o} / \keystroke{!} \NC Edit (\type{\$EDITOR}) / System open / Subshell \NC\NR
 \NC \keystroke{;} \NC Open plugin selector menu \NC\NR
 \NC \keystroke{q} \NC Quit \NC\NR
 \NC \keystroke{Q} / \keycombo{Ctrl+g} \NC Quit and change shell directory (\type{cd}-on-quit) \NC\NR

@@ -11,11 +11,13 @@ if [[ -z "$version" ]]; then
 fi
 
 tarball="dirkey-$version.tar.gz"
+tmp_tar="$(mktemp)"
 tar \
   --exclude='./target' \
   --exclude='./.git' \
   --exclude="./$tarball" \
   --transform="s,^\.,dirkey-$version," \
-  -czf "$tarball" .
+  -czf "$tmp_tar" .
+mv "$tmp_tar" "$tarball"
 
 echo "Created $tarball"

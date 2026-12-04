@@ -8,7 +8,7 @@ A minimal, keyboard-first terminal file manager for Linux and macOS, inspired by
 - **8 Tab Contexts**: Switch with `1`–`8` or `Tab` / `Shift+Tab`.
 - **Natural Sort & Detail Mode**: `t` cycles `Name` (natural sort) → `Time` → `Size` → `Ext`; `d` toggles file sizes.
 - **Live Filter & Batch Selection**: `/` to filter, `Space` to mark, `a` to select all, `A` to invert, `Ctrl+a` to clear.
-- **Safe File Ops**: `n` (new), `r` (rename), `x` (trash), `p` (copy), `v` (move), `y` (yank path to clipboard).
+- **Safe File Ops**: `n` (`['f'ile]/'d'ir/'s'ym/'h'ard?`), `r` (rename), `x` (trash), `p` (copy), `v` (move), `y` (yank path to clipboard).
 - **External Tools & Subshell**: `e` (edit in `$EDITOR`), `o` (open with `xdg-open`/`open`), `!` (subshell).
 - **CD-on-Quit**: `Q` or `Ctrl+g` writes `$DIRKEY_LASTD` for seamless shell directory switching.
 - **nnn-compatible Plugins**: `;` opens the plugin menu (`~/.config/dirkey/plugins`).
@@ -31,4 +31,4 @@ Add to your `~/.bashrc` or `~/.zshrc`:
 source /usr/share/dirkey/dirkey-cd.sh
 ```
 
-Then launch with `n`. Pressing `Q` or `Ctrl+g` will `cd` your shell into the active directory.
+Then launch with `d`. Pressing `Q` or `Ctrl+g` will `cd` your shell into the active directory.

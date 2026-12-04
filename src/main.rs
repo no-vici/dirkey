@@ -3,7 +3,7 @@ mod fs_ops;
 mod plugin;
 mod ui;
 
-use app::{App, InputMode, MAX_TABS};
+use app::{App, InputMode, NewItemKind, MAX_TABS};
 use crossterm::{
     cursor::{Hide, Show},
     event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
@@ -116,6 +116,37 @@ fn handle_key(app: &mut App, key: KeyEvent, out: &mut BufWriter<io::Stdout>) -> 
                     app.current().apply_filter();
                 }
                 _ => {}
+            }
+            Ok(false)
+        }
+        InputMode::NewItemType => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Char('f') | KeyCode::Enter => {
+                    app.new_item_kind = NewItemKind::File;
+                    app.input_buffer.clear();
+                    app.mode = InputMode::NewItem;
+                }
+                KeyCode::Char('d') => {
+                    app.new_item_kind = NewItemKind::Dir;
+                    app.input_buffer.clear();
+                    app.mode = InputMode::NewItem;
+                }
+                KeyCode::Char('s') => {
+                    app.new_item_kind = NewItemKind::Symlink;
+                    app.input_buffer.clear();
+                    app.mode = InputMode::NewItem;
+                }
+                KeyCode::Char('h') => {
+                    app.new_item_kind = NewItemKind::Hardlink;
+                    app.input_buffer.clear();
+                    app.mode = InputMode::NewItem;
+                }
+                _ => {
+                    app.mode = InputMode::Normal;
+                }
             }
             Ok(false)
         }
@@ -401,7 +432,7 @@ fn handle_normal(
         }
         KeyCode::Char('n') => {
             app.input_buffer.clear();
-            app.mode = InputMode::NewItem;
+            app.mode = InputMode::NewItemType;
         }
         KeyCode::Char('r') => {
             if let Some(item) = app.tabs[app.active_tab]

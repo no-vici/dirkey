@@ -1,4 +1,4 @@
-use crate::app::{App, InputMode, MAX_TABS};
+use crate::app::{App, InputMode, NewItemKind, MAX_TABS};
 use crossterm::{
     cursor::MoveTo,
     queue,
@@ -123,9 +123,21 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             write!(out, "{}", line.chars().take(cols).collect::<String>())?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }
+        InputMode::NewItemType => {
+            queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+            let line = "['f'ile]/'d'ir/'s'ym/'h'ard?";
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
         InputMode::NewItem => {
             queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
-            let line = format!("New (end with / for dir): {}", app.input_buffer);
+            let prefix = match app.new_item_kind {
+                NewItemKind::File => "File name: ",
+                NewItemKind::Dir => "Dir name: ",
+                NewItemKind::Symlink => "Symlink name: ",
+                NewItemKind::Hardlink => "Hardlink name: ",
+            };
+            let line = format!("{}{}", prefix, app.input_buffer);
             write!(out, "{}", line.chars().take(cols).collect::<String>())?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }

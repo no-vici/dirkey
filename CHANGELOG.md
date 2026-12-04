@@ -1,0 +1,16 @@
+# Changelog
+
+## [0.1.0] - 2026-12-04
+
+### Added
+- 8 independent tab contexts (`1`–`8`, `Tab` / `Shift+Tab`).
+- Natural sort (`file2` before `file10`) and 4 sort modes (`t`: `Name` → `Time` → `Size` → `Ext`).
+- Detail mode (`d`) displaying right-aligned file sizes.
+- Live filter (`/`), batch selection (`Space`, `a`, `A`, `Ctrl+a`), and yank path to clipboard (`y`).
+- `nnn`-style creation prompt (`n`: `['f'ile]/'d'ir/'s'ym/'h'ard?`) for files, directories, symlinks, and hardlinks.
+- Safe trash-first deletion (`x`), rename (`r`), copy (`p`), and move (`v`).
+- External editor (`e`), system opener (`o`), interactive subshell (`!`), and previous directory (`-`).
+- `cd`-on-quit (`Q` / `Ctrl+g`) with POSIX shell wrapper (`scripts/dirkey-cd.sh`).
+- `nnn`-compatible plugin menu (`;`, `1`–`9`).
+- Arch Linux / Manjaro `makepkg` packaging (`PKGBUILD`, `scripts/arch-install.sh`, `scripts/arch-uninstall.sh`).
+- ConTeXt Lua manual in `docs/dirkey-manual/dirkey-manual.tex` with keystroke-framed page numbers.

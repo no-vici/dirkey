@@ -15,10 +15,19 @@ pub const MAX_TABS: usize = 8;
 pub enum InputMode {
     Normal,
     Filter,
+    NewItemType,
     NewItem,
     Rename,
     ConfirmTrash,
     PluginSelect,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NewItemKind {
+    File,
+    Dir,
+    Symlink,
+    Hardlink,
 }
 
 pub struct TabContext {
@@ -132,6 +141,7 @@ pub struct App {
     pub tabs: Vec<TabContext>,
     pub active_tab: usize,
     pub mode: InputMode,
+    pub new_item_kind: NewItemKind,
     pub input_buffer: String,
     pub selection: HashSet<PathBuf>,
     pub plugins: Vec<(String, PathBuf)>,
@@ -147,6 +157,7 @@ impl App {
             tabs,
             active_tab: 0,
             mode: InputMode::Normal,
+            new_item_kind: NewItemKind::File,
             input_buffer: String::new(),
             selection: HashSet::new(),
             plugins: Vec::new(),
@@ -205,17 +216,38 @@ impl App {
         }
 
         let target = self.tabs[self.active_tab].current_dir.join(&name);
-        let res = if name.ends_with('/') {
-            fs::create_dir_all(&target)
-        } else {
-            if let Some(parent) = target.parent() {
-                let _ = fs::create_dir_all(parent);
+        let hovered_path = self.tabs[self.active_tab]
+            .entries
+            .get(self.tabs[self.active_tab].cursor)
+            .map(|e| e.path.clone());
+
+        let res = match self.new_item_kind {
+            NewItemKind::Dir => fs::create_dir_all(&target),
+            NewItemKind::File => {
+                if name.ends_with('/') {
+                    fs::create_dir_all(&target)
+                } else {
+                    fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&target)
+                        .map(|_| ())
+                }
             }
-            fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(&target)
-                .map(|_| ())
+            NewItemKind::Symlink => {
+                if let Some(src) = hovered_path {
+                    std::os::unix::fs::symlink(&src, &target)
+                } else {
+                    Err(io::Error::new(io::ErrorKind::NotFound, "No hovered target"))
+                }
+            }
+            NewItemKind::Hardlink => {
+                if let Some(src) = hovered_path {
+                    fs::hard_link(&src, &target)
+                } else {
+                    Err(io::Error::new(io::ErrorKind::NotFound, "No hovered target"))
+                }
+            }
         };
 
         self.refresh_all_tabs();
