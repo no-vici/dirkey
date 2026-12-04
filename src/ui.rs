@@ -1,6 +1,6 @@
 use crate::app::{App, InputMode, NewItemKind, MAX_TABS};
 use crossterm::{
-    cursor::MoveTo,
+    cursor::{Hide, MoveTo, SetCursorStyle, Show},
     queue,
     style::{Attribute, Color, ResetColor, SetAttribute, SetForegroundColor},
     terminal::{self, BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate},
@@ -208,11 +208,14 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
     queue!(out, MoveTo(0, status_y), Clear(ClearType::CurrentLine))?;
 
     let tab = &app.tabs[active_idx];
+    let mut text_cursor_x: Option<u16> = None;
     match app.mode {
         InputMode::Filter => {
             queue!(out, SetForegroundColor(Color::Green), SetAttribute(Attribute::Bold))?;
             let line = format!("/{}", tab.filter_query);
-            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            let clipped: String = line.chars().take(cols).collect();
+            text_cursor_x = Some(clipped.chars().count() as u16);
+            write!(out, "{}", clipped)?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }
         InputMode::NewItemType => {
@@ -230,13 +233,17 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
                 NewItemKind::Hardlink => "Hardlink name: ",
             };
             let line = format!("{}{}", prefix, app.input_buffer);
-            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            let clipped: String = line.chars().take(cols).collect();
+            text_cursor_x = Some(clipped.chars().count() as u16);
+            write!(out, "{}", clipped)?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }
         InputMode::Rename => {
             queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
             let line = format!("Rename to: {}", app.input_buffer);
-            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            let clipped: String = line.chars().take(cols).collect();
+            text_cursor_x = Some(clipped.chars().count() as u16);
+            write!(out, "{}", clipped)?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }
         InputMode::ConfirmTrashScope => {
@@ -342,7 +349,19 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         }
     }
 
+    if let Some(cx) = text_cursor_x {
+        queue!(out, MoveTo(cx, status_y), Show, SetCursorStyle::BlinkingBlock)?;
+    } else {
+        queue!(out, Hide)?;
+    }
+
     queue!(out, EndSynchronizedUpdate)?;
+    if let Some(cx) = text_cursor_x {
+        queue!(out, MoveTo(cx, status_y), Show, SetCursorStyle::BlinkingBlock)?;
+    } else {
+        queue!(out, Hide)?;
+    }
+
     queue!(out, EndSynchronizedUpdate)?;
     out.flush()
 }
