@@ -1,1 +1,8 @@
 /target
+.agents/
+*tar.gz
+dirkey-codebase.txt
+docs/dirkey-manual/*.log
+docs/dirkey-manual/*.tuc
+docs/dirkey-manual/*.pgf
+assets/m_k_i_v_*.pdf
