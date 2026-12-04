@@ -8,6 +8,7 @@
 - Detail mode (`d`) displaying right-aligned file sizes.
 - Live filter (`/`), batch selection (`Space`, `a`, `A`, `Ctrl+a`), and yank path to clipboard (`y`).
 - `nnn`-style creation prompt (`n`: `['f'ile]/'d'ir/'s'ym/'h'ard?`) for files, directories, symlinks, and hardlinks.
+- `nnn`-style trash scope prompt (`x` / `Ctrl+x`: `'c'urrent/'s'el?` + `(y/n)`) and archive action prompt (`['l's]/'o'pen/e'x'tract/'m'nt?`).
 - Safe trash-first deletion (`x`), rename (`r`), copy (`p`), and move (`v`).
 - External editor (`e`), system opener (`o`), interactive subshell (`!`), and previous directory (`-`).
 - `cd`-on-quit (`Q` / `Ctrl+g`) with POSIX shell wrapper (`scripts/dirkey-cd.sh`).

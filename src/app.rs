@@ -18,7 +18,9 @@ pub enum InputMode {
     NewItemType,
     NewItem,
     Rename,
+    ConfirmTrashScope,
     ConfirmTrash,
+    ArchiveAction,
     PluginSelect,
 }
 
@@ -142,6 +144,7 @@ pub struct App {
     pub active_tab: usize,
     pub mode: InputMode,
     pub new_item_kind: NewItemKind,
+    pub trash_sel: bool,
     pub input_buffer: String,
     pub selection: HashSet<PathBuf>,
     pub plugins: Vec<(String, PathBuf)>,
@@ -158,6 +161,7 @@ impl App {
             active_tab: 0,
             mode: InputMode::Normal,
             new_item_kind: NewItemKind::File,
+            trash_sel: false,
             input_buffer: String::new(),
             selection: HashSet::new(),
             plugins: Vec::new(),
@@ -199,6 +203,8 @@ impl App {
             tab.cursor = 0;
             tab.scroll_offset = 0;
             tab.refresh();
+        } else if is_archive(&item.path) {
+            self.mode = InputMode::ArchiveAction;
         } else {
             plugin::open_in_editor(out, &item.path)?;
             self.current().refresh();
@@ -404,4 +410,18 @@ impl App {
         }
         Ok(())
     }
+}
+
+pub fn is_archive(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    [
+        ".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst",
+        ".tzst", ".7z", ".rar",
+    ]
+    .iter()
+    .any(|ext| name.ends_with(ext))
 }

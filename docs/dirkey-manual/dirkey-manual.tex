@@ -79,6 +79,8 @@
   \title{Dirkey Manual}
 
   \blank[small]
+  \midaligned{\externalfigure[../../assets/dirkey.svg][width=1.5cm]}
+  \blank[small]
 
   \it{A minimal, keyboard-first terminal file manager for Linux and macOS.\\
   Version 0.1.0}
@@ -138,7 +140,8 @@ Dirkey provides 8 independent tab contexts displayed in the top bar:
 \startitemize
   \item \keystroke{n}: open the creation prompt (\type{['f'ile]/'d'ir/'s'ym/'h'ard?}) to create a file, directory, symlink, or hardlink.
   \item \keystroke{r}: rename the item under the cursor.
-  \item \keystroke{x}: move the selection (or hovered item) to Trash after confirmation (\keystroke{y}/\keystroke{Y}).
+  \item \keystroke{x} / \keycombo{Ctrl+x}: move the selection or current item to Trash (prompts \type{'c'urrent/'s'el?} when items are selected, followed by \type{(y/n)}).
+  \item \keystroke{Enter} on an archive: open the archive prompt (\type{['l's]/'o'pen/e'x'tract/'m'nt?}) to list, open, or extract.
   \item \keystroke{p}: copy selected items into the current directory.
   \item \keystroke{v}: move selected items into the current directory.
 \stopitemize

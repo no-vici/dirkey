@@ -180,12 +180,95 @@ fn handle_key(app: &mut App, key: KeyEvent, out: &mut BufWriter<io::Stdout>) -> 
             }
             Ok(false)
         }
+        InputMode::ConfirmTrashScope => {
+            match key.code {
+                KeyCode::Char('c') | KeyCode::Char('C') => {
+                    app.trash_sel = false;
+                    app.mode = InputMode::ConfirmTrash;
+                }
+                KeyCode::Char('s') | KeyCode::Char('S') => {
+                    app.trash_sel = true;
+                    app.mode = InputMode::ConfirmTrash;
+                }
+                _ => {
+                    app.mode = InputMode::Normal;
+                    app.current().status_msg = "Trash cancelled".to_string();
+                }
+            }
+            Ok(false)
+        }
         InputMode::ConfirmTrash => {
             match key.code {
                 KeyCode::Char('y') | KeyCode::Char('Y') => app.trash_targets(),
                 _ => {
                     app.mode = InputMode::Normal;
                     app.current().status_msg = "Trash cancelled".to_string();
+                }
+            }
+            Ok(false)
+        }
+        InputMode::ArchiveAction => {
+            app.mode = InputMode::Normal;
+            let item = app.tabs[app.active_tab]
+                .entries
+                .get(app.tabs[app.active_tab].cursor)
+                .cloned();
+            if let Some(item) = item {
+                let name = item.name.to_ascii_lowercase();
+                let dir = app.tabs[app.active_tab].current_dir.clone();
+                match key.code {
+                    KeyCode::Char('l') | KeyCode::Enter => {
+                        let cmd_str = if name.ends_with(".zip") {
+                            "unzip -l \"$1\" | ${PAGER:-less}"
+                        } else if name.ends_with(".7z") {
+                            "7z l \"$1\" | ${PAGER:-less}"
+                        } else if name.ends_with(".rar") {
+                            "unrar l \"$1\" | ${PAGER:-less}"
+                        } else {
+                            "tar -tvf \"$1\" | ${PAGER:-less}"
+                        };
+                        let _ = execute!(out, Show, LeaveAlternateScreen);
+                        let _ = terminal::disable_raw_mode();
+                        let _ = std::process::Command::new("sh")
+                            .arg("-c")
+                            .arg(cmd_str)
+                            .arg("sh")
+                            .arg(&item.path)
+                            .current_dir(&dir)
+                            .status();
+                        let _ = terminal::enable_raw_mode();
+                        let _ = execute!(out, EnterAlternateScreen, Hide);
+                    }
+                    KeyCode::Char('o') => {
+                        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+                        let _ = std::process::Command::new(opener)
+                            .arg(&item.path)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .spawn();
+                    }
+                    KeyCode::Char('x') => {
+                        let res = if name.ends_with(".zip") {
+                            std::process::Command::new("unzip").arg("-q").arg(&item.path).current_dir(&dir).status()
+                        } else if name.ends_with(".7z") {
+                            std::process::Command::new("7z").arg("x").arg("-y").arg(&item.path).current_dir(&dir).status()
+                        } else if name.ends_with(".rar") {
+                            std::process::Command::new("unrar").arg("x").arg("-o+").arg(&item.path).current_dir(&dir).status()
+                        } else {
+                            std::process::Command::new("tar").arg("-xf").arg(&item.path).current_dir(&dir).status()
+                        };
+                        app.refresh_all_tabs();
+                        app.current().status_msg = match res {
+                            Ok(s) if s.success() => format!("Extracted: {}", item.name),
+                            Ok(s) => format!("Extract exited with {}", s),
+                            Err(e) => format!("Extract failed: {}", e),
+                        };
+                    }
+                    KeyCode::Char('m') => {
+                        app.current().status_msg = "Mount not supported (use extract 'x' or list 'l')".to_string();
+                    }
+                    _ => {}
                 }
             }
             Ok(false)
@@ -226,6 +309,15 @@ fn handle_normal(
             KeyCode::Char('a') => {
                 app.selection.clear();
                 app.current().status_msg = "Selection cleared".to_string();
+                return Ok(false);
+            }
+            KeyCode::Char('x') => {
+                if !app.selection.is_empty() {
+                    app.mode = InputMode::ConfirmTrashScope;
+                } else if !app.tabs[app.active_tab].entries.is_empty() {
+                    app.trash_sel = false;
+                    app.mode = InputMode::ConfirmTrash;
+                }
                 return Ok(false);
             }
             KeyCode::Char('d') => {
@@ -445,7 +537,10 @@ fn handle_normal(
             }
         }
         KeyCode::Char('x') => {
-            if !app.selection.is_empty() || !app.tabs[app.active_tab].entries.is_empty() {
+            if !app.selection.is_empty() {
+                app.mode = InputMode::ConfirmTrashScope;
+            } else if !app.tabs[app.active_tab].entries.is_empty() {
+                app.trash_sel = false;
                 app.mode = InputMode::ConfirmTrash;
             }
         }

@@ -147,11 +147,24 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             write!(out, "{}", line.chars().take(cols).collect::<String>())?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }
+        InputMode::ConfirmTrashScope => {
+            queue!(out, SetForegroundColor(Color::Red), SetAttribute(Attribute::Bold))?;
+            write!(out, "'c'urrent/'s'el?")?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
         InputMode::ConfirmTrash => {
             queue!(out, SetForegroundColor(Color::Red), SetAttribute(Attribute::Bold))?;
-            let count = if app.selection.is_empty() { 1 } else { app.selection.len() };
-            let line = format!("Move {} item(s) to Trash? [y/N]", count);
+            let line = if app.trash_sel {
+                format!("Move {} selected item(s) to Trash? (y/n)", app.selection.len())
+            } else {
+                "Move current item to Trash? (y/n)".to_string()
+            };
             write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::ArchiveAction => {
+            queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+            write!(out, "['l's]/'o'pen/e'x'tract/'m'nt?")?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }
         InputMode::PluginSelect => {
