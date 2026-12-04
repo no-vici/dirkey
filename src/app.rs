@@ -3,7 +3,7 @@ use crate::{
     plugin,
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::{self, BufWriter},
     path::{Path, PathBuf},
@@ -28,6 +28,7 @@ pub enum InputMode {
     OpenWithType,
     ArchiveAction,
     FileInfo,
+    Help,
     SelectionView,
     PluginSelect,
 }
@@ -51,6 +52,7 @@ pub struct TabContext {
     pub show_hidden: bool,
     pub detail_mode: bool,
     pub disk_usage: bool,
+    pub size_cache: HashMap<PathBuf, u64>,
     pub sort_mode: SortMode,
     pub sort_reverse: bool,
     pub filter_query: String,
@@ -70,6 +72,7 @@ impl TabContext {
             show_hidden: false,
             detail_mode: false,
             disk_usage: false,
+            size_cache: HashMap::new(),
             sort_mode: SortMode::Name,
             sort_reverse: false,
             filter_query: String::new(),
@@ -86,7 +89,14 @@ impl TabContext {
                 if self.disk_usage {
                     for item in &mut items {
                         if item.is_dir {
-                            item.size = fs_ops::dir_size_bytes(&item.path);
+                            let sz = if let Some(&cached) = self.size_cache.get(&item.path) {
+                                cached
+                            } else {
+                                let computed = fs_ops::dir_size_bytes(&item.path);
+                                self.size_cache.insert(item.path.clone(), computed);
+                                computed
+                            };
+                            item.size = sz;
                         }
                     }
                     items.sort_by_key(|a| std::cmp::Reverse(a.size));
@@ -100,6 +110,10 @@ impl TabContext {
                 self.status_msg = format!("Error: {}", e);
             }
         }
+    }
+
+    pub fn invalidate_size_cache(&mut self) {
+        self.size_cache.clear();
     }
 
     pub fn apply_filter(&mut self) {
@@ -619,7 +633,7 @@ impl App {
         if self.file_info_lines.is_empty() {
             self.file_info_lines.push(format!("File: {}", item.path.display()));
         }
-        self.mode = InputMode::FileInfo;
+        self.mode = InputMode::Help;
     }
 
     pub fn open_help(&mut self) {
@@ -634,7 +648,7 @@ impl App {
             "              * (toggle +x)  e ($EDITOR)  o (xdg-open)  ! (shell)  : (cmd)".into(),
             "Other:        b (bookmarks)  ; (plugins)  ? (this help)".into(),
         ];
-        self.mode = InputMode::FileInfo;
+        self.mode = InputMode::Help;
     }
 
     pub fn batch_rename(&mut self, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {

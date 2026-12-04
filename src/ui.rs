@@ -162,7 +162,9 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
     }
 
     // 3. Thanh trạng thái hoặc Prompt nhập liệu
-    if (app.mode == InputMode::FileInfo || app.mode == InputMode::SelectionView)
+    if (app.mode == InputMode::FileInfo
+        || app.mode == InputMode::Help
+        || app.mode == InputMode::SelectionView)
         && cols >= 20
         && rows >= 8
     {
@@ -173,14 +175,14 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         let inner_w = box_w.saturating_sub(4);
         let inner_h = box_h.saturating_sub(2);
 
-        let title = if app.mode == InputMode::SelectionView {
-            "Selection"
-        } else {
-            app.tabs[active_idx]
+        let title = match app.mode {
+            InputMode::Help => "Dirkey Keybindings",
+            InputMode::SelectionView => "Selection",
+            _ => app.tabs[active_idx]
                 .entries
                 .get(cur_cursor)
                 .map(|e| e.name.as_str())
-                .unwrap_or("Info")
+                .unwrap_or("Info"),
         };
         let title_clipped: String = title.chars().take(inner_w.saturating_sub(2)).collect();
         let title_len = title_clipped.chars().count();
@@ -323,6 +325,11 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             write!(out, "q/Esc:close  Up/Down:scroll  n/j:next  p/k:prev")?;
             queue!(out, ResetColor)?;
         }
+        InputMode::Help => {
+            queue!(out, SetForegroundColor(Color::DarkGrey))?;
+            write!(out, "q/Esc/?:close  j/k or Up/Down:scroll")?;
+            queue!(out, ResetColor)?;
+        }
         InputMode::SelectionView => {
             queue!(out, SetForegroundColor(Color::DarkGrey))?;
             write!(out, "q/Esc/V:close  j/k or Up/Down:scroll")?;
@@ -352,7 +359,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             };
 
             let footer = format!(
-                "[{}{}{}] {} | n:new ^r:ren ^x:del ;:plug q:quit",
+                "[{}{}{}] {} | n:new r/R:ren x:del ?:help q:quit",
                 counter, sel_info, filter_info, tab.status_msg
             );
             let clipped_footer: String = footer.chars().take(cols).collect();
@@ -361,13 +368,6 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         }
     }
 
-    if let Some(cx) = text_cursor_x {
-        queue!(out, MoveTo(cx, status_y), Show, SetCursorStyle::BlinkingBlock)?;
-    } else {
-        queue!(out, Hide)?;
-    }
-
-    queue!(out, EndSynchronizedUpdate)?;
     if let Some(cx) = text_cursor_x {
         queue!(out, MoveTo(cx, status_y), Show, SetCursorStyle::BlinkingBlock)?;
     } else {

@@ -516,6 +516,23 @@ fn handle_key(
             }
             Ok(false)
         }
+        InputMode::Help => {
+            match key.code {
+                KeyCode::Char('q') | KeyCode::Char('?') | KeyCode::Esc => {
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if app.file_info_scroll + 1 < app.file_info_lines.len() {
+                        app.file_info_scroll += 1;
+                    }
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    app.file_info_scroll = app.file_info_scroll.saturating_sub(1);
+                }
+                _ => {}
+            }
+            Ok(false)
+        }
         InputMode::SelectionView => {
             match key.code {
                 KeyCode::Char('q') | KeyCode::Char('V') | KeyCode::Esc => {
@@ -614,6 +631,7 @@ fn handle_normal(
                 let tab = app.current();
                 let keep = tab.entries.get(tab.cursor).map(|e| e.path.clone());
                 tab.status_msg.clear();
+                tab.invalidate_size_cache();
                 tab.refresh();
                 if let Some(p) = keep
                     && let Some(i) = tab.entries.iter().position(|e| e.path == p)
