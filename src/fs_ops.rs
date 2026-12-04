@@ -289,39 +289,170 @@ pub fn remove_recursive(path: &Path) -> io::Result<()> {
 }
 
 pub fn move_to_trash(src: &Path) -> io::Result<()> {
+    // 1. Prefer system trash tools if available
+    if cfg!(target_os = "macos") {
+        if let Ok(status) = std::process::Command::new("trash")
+            .arg(src)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+        {
+            if status.success() {
+                return Ok(());
+            }
+        }
+    } else {
+        if let Ok(status) = std::process::Command::new("trash-put")
+            .arg(src)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+        {
+            if status.success() {
+                return Ok(());
+            }
+        }
+        if let Ok(status) = std::process::Command::new("gio")
+            .args(["trash"])
+            .arg(src)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+        {
+            if status.success() {
+                return Ok(());
+            }
+        }
+    }
+
+    // 2. Built-in fallback
     let home = env::var("HOME")
         .map_err(|_| io::Error::new(io::ErrorKind::NotFound, "HOME not set"))?;
     let home_path = PathBuf::from(home);
 
-    let trash_dir = if cfg!(target_os = "macos") {
-        home_path.join(".Trash")
-    } else {
-        let xdg_data = env::var("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| home_path.join(".local/share"));
-        xdg_data.join("Trash/files")
-    };
-
-    fs::create_dir_all(&trash_dir)?;
-
     let file_name = src
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Invalid file name"))?;
-    let mut dest = trash_dir.join(file_name);
 
-    if dest.exists() {
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let new_name = format!("{}_{}", file_name.to_string_lossy(), ts);
-        dest = trash_dir.join(new_name);
+    if cfg!(target_os = "macos") {
+        let trash_dir = home_path.join(".Trash");
+        fs::create_dir_all(&trash_dir)?;
+        let mut dest = trash_dir.join(file_name);
+        if dest.exists() {
+            let ts = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            dest = trash_dir.join(format!("{}_{}", file_name.to_string_lossy(), ts));
+        }
+        return fs::rename(src, &dest).or_else(|e| {
+            if e.raw_os_error() == Some(18) {
+                copy_recursive(src, &dest)?;
+                remove_recursive(src)
+            } else {
+                Err(e)
+            }
+        });
     }
 
-    fs::rename(src, &dest).or_else(|_| {
-        copy_recursive(src, &dest)?;
-        remove_recursive(src)
-    })
+    // Linux FreeDesktop.org Trash Spec (~/.local/share/Trash/files + info/*.trashinfo)
+    let xdg_data = env::var("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home_path.join(".local/share"));
+    let files_dir = xdg_data.join("Trash/files");
+    let info_dir = xdg_data.join("Trash/info");
+    fs::create_dir_all(&files_dir)?;
+    fs::create_dir_all(&info_dir)?;
+
+    let abs_src = fs::canonicalize(src).unwrap_or_else(|_| src.to_path_buf());
+    let base_name = file_name.to_string_lossy();
+    let mut trashed_name = base_name.to_string();
+    let mut dest = files_dir.join(&trashed_name);
+    let mut info_file = info_dir.join(format!("{}.trashinfo", trashed_name));
+
+    let mut counter = 1usize;
+    while dest.exists() || info_file.exists() {
+        trashed_name = format!("{}_{}", base_name, counter);
+        dest = files_dir.join(&trashed_name);
+        info_file = info_dir.join(format!("{}.trashinfo", trashed_name));
+        counter += 1;
+    }
+
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let encoded_path = encode_trash_path(&abs_src.to_string_lossy());
+    let deletion_date = format_iso8601_utc(now_secs);
+
+    let trashinfo_content = format!(
+        "[Trash Info]\nPath={}\nDeletionDate={}\n",
+        encoded_path, deletion_date
+    );
+    fs::write(&info_file, trashinfo_content)?;
+
+    if let Err(e) = fs::rename(src, &dest).or_else(|e| {
+        if e.raw_os_error() == Some(18) {
+            copy_recursive(src, &dest)?;
+            remove_recursive(src)
+        } else {
+            Err(e)
+        }
+    }) {
+        let _ = fs::remove_file(&info_file);
+        return Err(e);
+    }
+
+    Ok(())
+}
+
+fn encode_trash_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for b in path.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push_str(&format!("%{:02X}", b));
+            }
+        }
+    }
+    out
+}
+
+fn format_iso8601_utc(secs: u64) -> String {
+    let days = secs / 86400;
+    let rem = secs % 86400;
+    let hour = rem / 3600;
+    let min = (rem % 3600) / 60;
+    let sec = rem % 60;
+
+    let mut y = 1970u64;
+    let mut d = days;
+    loop {
+        let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+        let ydays = if leap { 366 } else { 365 };
+        if d < ydays {
+            break;
+        }
+        d -= ydays;
+        y += 1;
+    }
+    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    let mdays = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let mut m = 1u64;
+    for &md in &mdays {
+        if d < md {
+            break;
+        }
+        d -= md;
+        m += 1;
+    }
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", y, m, d + 1, hour, min, sec)
 }
 
 #[cfg(test)]
