@@ -719,6 +719,39 @@ impl App {
         self.current().status_msg = format!("Batch renamed {} item(s)", renamed);
         Ok(())
     }
+    pub fn add_bookmark(&mut self, key: char) {
+        let dir = self.tabs[self.active_tab].current_dir.clone();
+        let bms_file = bookmarks_file_path();
+        if let Some(parent) = bms_file.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let mut lines: Vec<String> = fs::read_to_string(&bms_file)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| !l.starts_with(&format!("{}:", key)))
+            .map(|s| s.to_string())
+            .collect();
+        lines.push(format!("{}:{}", key, dir.to_string_lossy()));
+        match fs::write(&bms_file, lines.join("\n") + "\n") {
+            Ok(_) => {
+                self.bookmarks = load_bookmarks();
+                self.current().status_msg = format!("Bookmarked '{}' -> {}", key, dir.display());
+            }
+            Err(e) => {
+                self.current().status_msg = format!("Bookmark failed: {}", e);
+            }
+        }
+    }
+}
+
+fn bookmarks_file_path() -> PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+        PathBuf::from(xdg).join("dirkey/bookmarks")
+    } else if let Ok(home) = std::env::var("HOME") {
+        PathBuf::from(home).join(".config/dirkey/bookmarks")
+    } else {
+        PathBuf::from("/tmp/dirkey-bookmarks")
+    }
 }
 
 pub fn load_bookmarks() -> Vec<(char, PathBuf)> {
@@ -740,6 +773,16 @@ pub fn load_bookmarks() -> Vec<(char, PathBuf)> {
                 };
                 list.push((ch, expanded));
             }
+    }
+    if let Ok(content) = fs::read_to_string(bookmarks_file_path()) {
+        for line in content.lines() {
+            if let Some((k, v)) = line.split_once(':')
+                && let Some(ch) = k.chars().next()
+            {
+                list.retain(|(existing, _)| *existing != ch);
+                list.push((ch, PathBuf::from(v)));
+            }
+        }
     }
     list
 }
