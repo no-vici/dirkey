@@ -59,13 +59,26 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         queue!(out, MoveTo(0, y), Clear(ClearType::CurrentLine))?;
 
         if app.mode == InputMode::PluginSelect {
+            let rows_avail = list_height.saturating_sub(1).max(1);
+            if app.plugin_cursor < app.plugin_scroll {
+                app.plugin_scroll = app.plugin_cursor;
+            } else if app.plugin_cursor >= app.plugin_scroll + rows_avail {
+                app.plugin_scroll = app.plugin_cursor + 1 - rows_avail;
+            }
             if row == 0 {
                 queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
-                write!(out, "  Plugins (~/.config/dirkey/plugins) - Press key or Esc:")?;
+                write!(out, "  Plugins ({}) - ~/.config/dirkey/plugins", app.plugins.len())?;
                 queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
-            } else if let Some((name, _)) = app.plugins.get(row - 1) {
-                if row <= 9 {
-                    write!(out, "  [{}] {}", row, name)?;
+            } else if let Some((name, _)) = app.plugins.get(app.plugin_scroll + row - 1) {
+                let idx = app.plugin_scroll + row - 1;
+                let sel = idx == app.plugin_cursor;
+                if sel {
+                    queue!(out, SetAttribute(Attribute::Reverse))?;
+                }
+                let num = if idx < 9 { format!("[{}]", idx + 1) } else { "   ".to_string() };
+                write!(out, " {} {} {}", if sel { ">" } else { " " }, num, name)?;
+                if sel {
+                    queue!(out, SetAttribute(Attribute::Reset))?;
                 }
             } else if row == 1 && app.plugins.is_empty() {
                 queue!(out, SetForegroundColor(Color::DarkGrey))?;

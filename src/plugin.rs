@@ -70,20 +70,50 @@ pub fn execute_plugin(
     selection: &HashSet<PathBuf>,
     out: &mut BufWriter<io::Stdout>,
 ) -> io::Result<Option<PathBuf>> {
-    let pid = std::process::id();
-    let tmp_dir = env::temp_dir();
-    let pipe_file = tmp_dir.join(format!("dirkey-pipe-{}", pid));
-    let sel_file = tmp_dir.join(format!("dirkey-sel-{}", pid));
+    use std::io::Read;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::DirBuilderExt;
 
-    let _ = fs::remove_file(&pipe_file);
-    let _ = fs::write(&pipe_file, b"");
+    // Private 0700 working dir per invocation
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let work_dir = env::temp_dir().join(format!("dirkey-{}-{}", std::process::id(), nonce));
+    fs::DirBuilder::new().mode(0o700).create(&work_dir)?;
+    let pipe_file = work_dir.join("pipe");
+    let sel_file = work_dir.join("selection");
+
+    let cleanup = |dir: &Path| {
+        let _ = fs::remove_dir_all(dir);
+    };
+
+    // Real named pipe (nnn plugins check `[ -p "$NNN_PIPE" ]`)
+    let mk = Command::new("mkfifo").arg("-m").arg("600").arg(&pipe_file).status();
+    if !matches!(mk, Ok(s) if s.success()) {
+        cleanup(&work_dir);
+        return Err(io::Error::other("mkfifo failed"));
+    }
 
     let mut sel_bytes = Vec::new();
     for p in selection {
-        sel_bytes.extend_from_slice(p.to_string_lossy().as_bytes());
+        sel_bytes.extend_from_slice(p.as_os_str().as_bytes());
         sel_bytes.push(0);
     }
-    let _ = fs::write(&sel_file, &sel_bytes);
+    if let Err(e) = fs::write(&sel_file, &sel_bytes) {
+        cleanup(&work_dir);
+        return Err(e);
+    }
+
+    // Reader thread: reads concurrently while plugin runs
+    let reader_path = pipe_file.clone();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Ok(mut f) = fs::File::open(&reader_path) {
+            let _ = f.read_to_end(&mut buf);
+        }
+        buf
+    });
 
     execute!(out, Show, LeaveAlternateScreen)?;
     terminal::disable_raw_mode()?;
@@ -106,20 +136,24 @@ pub fn execute_plugin(
     terminal::enable_raw_mode()?;
     execute!(out, EnterAlternateScreen, Hide)?;
 
+    // Unblock reader if plugin never opened the pipe, then signal EOF
+    if let Ok(w) = fs::OpenOptions::new().write(true).open(&pipe_file) {
+        drop(w);
+    }
+    let data = reader.join().unwrap_or_default();
+
     let mut target_dir = None;
-    if let Ok(pipe_data) = fs::read_to_string(&pipe_file) {
-        if let Some(new_path_str) = pipe_data.trim().strip_prefix("0c") {
-            let new_path = PathBuf::from(new_path_str);
-            if new_path.is_dir() {
-                target_dir = Some(new_path);
+    // Messages: <ctx><op><payload>, e.g. "0c/path" (cd). May be NUL/newline separated.
+    for msg in data.split(|b| *b == 0 || *b == b'\n') {
+        if msg.len() > 2 && msg[1] == b'c' {
+            let p = PathBuf::from(std::ffi::OsStr::from_bytes(&msg[2..]));
+            if p.is_dir() {
+                target_dir = Some(p);
             }
         }
     }
 
-    let _ = fs::remove_file(&pipe_file);
-    let _ = fs::write(&pipe_file, b"");
-    let _ = fs::remove_file(&sel_file);
-
+    cleanup(&work_dir);
     status?;
     Ok(target_dir)
 }

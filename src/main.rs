@@ -562,6 +562,18 @@ fn handle_normal(
                 tab.cursor = tab.cursor.saturating_sub(10);
                 return Ok(false);
             }
+            KeyCode::Char('l') => {
+                let tab = app.current();
+                let keep = tab.entries.get(tab.cursor).map(|e| e.path.clone());
+                tab.refresh();
+                if let Some(p) = keep {
+                    if let Some(i) = tab.entries.iter().position(|e| e.path == p) {
+                        tab.cursor = i;
+                    }
+                }
+                tab.status_msg = "Refreshed".to_string();
+                return Ok(false);
+            }
             KeyCode::Char('r') => {
                 app.batch_rename(out)?;
                 return Ok(false);
