@@ -270,6 +270,17 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             write!(out, "{}", line.chars().take(cols).collect::<String>())?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }
+        InputMode::OpenWithApp => {
+            queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+            let line = format!("Open with: {}", app.input_buffer);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::OpenWithType => {
+            queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+            write!(out, "['g'ui] 'c'li?")?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
         InputMode::ArchiveAction => {
             queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
             write!(out, "['l's]/'o'pen/e'x'tract/'m'nt?")?;

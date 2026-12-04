@@ -339,6 +339,61 @@ fn handle_key(
             }
             Ok(false)
         }
+        InputMode::OpenWithApp => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.input_buffer.clear();
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Enter => {
+                    if app.input_buffer.trim().is_empty() {
+                        app.mode = InputMode::Normal;
+                    } else {
+                        app.mode = InputMode::OpenWithType;
+                    }
+                }
+                KeyCode::Backspace => {
+                    app.input_buffer.pop();
+                }
+                KeyCode::Char(c) => app.input_buffer.push(c),
+                _ => {}
+            }
+            Ok(false)
+        }
+        InputMode::OpenWithType => {
+            let cmd_name = app.input_buffer.trim().to_string();
+            app.input_buffer.clear();
+            app.mode = InputMode::Normal;
+            if let Some(item) = app.tabs[app.active_tab]
+                .entries
+                .get(app.tabs[app.active_tab].cursor)
+                .cloned()
+            {
+                match key.code {
+                    KeyCode::Char('g') | KeyCode::Enter => {
+                        if let Err(e) = std::process::Command::new(&cmd_name)
+                            .arg(&item.path)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .spawn()
+                        {
+                            app.current().status_msg = format!("Open failed: {}", e);
+                        }
+                    }
+                    KeyCode::Char('c') => {
+                        let _ = execute!(out, Show, LeaveAlternateScreen);
+                        let _ = terminal::disable_raw_mode();
+                        let _ = std::process::Command::new(&cmd_name).arg(&item.path).status();
+                        let _ = terminal::enable_raw_mode();
+                        let _ = execute!(out, EnterAlternateScreen, Hide);
+                        app.refresh_all_tabs();
+                    }
+                    _ => {}
+                }
+            }
+            Ok(false)
+        }
         InputMode::ArchiveAction => {
             app.mode = InputMode::Normal;
             let item = app.tabs[app.active_tab]
@@ -732,25 +787,9 @@ fn handle_normal(
             }
         }
         KeyCode::Char('o') => {
-            if let Some(item) = app.tabs[app.active_tab]
-                .entries
-                .get(app.tabs[app.active_tab].cursor)
-                .cloned()
-            {
-                let opener = if cfg!(target_os = "macos") {
-                    "open"
-                } else {
-                    "xdg-open"
-                };
-                if let Err(e) = std::process::Command::new(opener)
-                    .arg(&item.path)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                {
-                    app.current().status_msg = format!("Open failed: {}", e);
-                }
+            if !app.tabs[app.active_tab].entries.is_empty() {
+                app.input_buffer.clear();
+                app.mode = InputMode::OpenWithApp;
             }
         }
         KeyCode::Char('!') => {

@@ -23,6 +23,8 @@ pub enum InputMode {
     ConfirmPermDelete,
     Bookmark,
     ShellCmd,
+    OpenWithApp,
+    OpenWithType,
     ArchiveAction,
     FileInfo,
     PluginSelect,
