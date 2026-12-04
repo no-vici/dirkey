@@ -314,6 +314,13 @@ fn handle_key(
                 }
             Ok(false)
         }
+        InputMode::AddBookmark => {
+            app.mode = InputMode::Normal;
+            if let KeyCode::Char(c) = key.code {
+                app.add_bookmark(c);
+            }
+            Ok(false)
+        }
         InputMode::ShellCmd => {
             match key.code {
                 KeyCode::Esc => {
@@ -674,6 +681,9 @@ fn handle_normal(
         }
         KeyCode::Char('b') => {
             app.mode = InputMode::Bookmark;
+        }
+        KeyCode::Char('B') => {
+            app.mode = InputMode::AddBookmark;
         }
         KeyCode::Char('f') => {
             app.open_file_info();

@@ -277,6 +277,11 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             write!(out, "{}", line.chars().take(cols).collect::<String>())?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }
+        InputMode::AddBookmark => {
+            queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+            write!(out, "Add bookmark key (1 char, Esc to cancel): ")?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
         InputMode::ShellCmd => {
             queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
             let line = format!(":{}", app.input_buffer);

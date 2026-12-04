@@ -22,6 +22,7 @@ pub enum InputMode {
     ConfirmTrash,
     ConfirmPermDelete,
     Bookmark,
+    AddBookmark,
     ShellCmd,
     OpenWithApp,
     OpenWithType,
