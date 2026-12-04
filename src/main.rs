@@ -429,8 +429,24 @@ fn handle_key(
         }
         InputMode::PluginSelect => {
             match key.code {
-                KeyCode::Esc => {
+                KeyCode::Esc | KeyCode::Char('q') => {
                     app.mode = InputMode::Normal;
+                }
+                KeyCode::Char('j') | KeyCode::Down => {
+                    if app.plugin_cursor + 1 < app.plugins.len() {
+                        app.plugin_cursor += 1;
+                    }
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    app.plugin_cursor = app.plugin_cursor.saturating_sub(1);
+                }
+                KeyCode::Enter => {
+                    if let Some((_, path)) = app.plugins.get(app.plugin_cursor).cloned() {
+                        app.mode = InputMode::Normal;
+                        app.run_plugin(&path, out)?;
+                    } else {
+                        app.mode = InputMode::Normal;
+                    }
                 }
                 KeyCode::Char(c @ '1'..='9') => {
                     let idx = (c as usize) - ('1' as usize);
@@ -807,6 +823,8 @@ fn handle_normal(
                 app.current().status_msg =
                     "No plugins found in ~/.config/dirkey/plugins".to_string();
             } else {
+                app.plugin_cursor = 0;
+                app.plugin_scroll = 0;
                 app.mode = InputMode::PluginSelect;
             }
         }

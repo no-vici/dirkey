@@ -76,6 +76,7 @@ pub fn execute_plugin(
     let sel_file = tmp_dir.join(format!("dirkey-sel-{}", pid));
 
     let _ = fs::remove_file(&pipe_file);
+    let _ = fs::write(&pipe_file, b"");
 
     let mut sel_bytes = Vec::new();
     for p in selection {
@@ -116,6 +117,7 @@ pub fn execute_plugin(
     }
 
     let _ = fs::remove_file(&pipe_file);
+    let _ = fs::write(&pipe_file, b"");
     let _ = fs::remove_file(&sel_file);
 
     status?;

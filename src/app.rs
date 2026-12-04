@@ -171,6 +171,8 @@ pub struct App {
     pub picker_output: Option<String>,
     pub file_info_lines: Vec<String>,
     pub file_info_scroll: usize,
+    pub plugin_cursor: usize,
+    pub plugin_scroll: usize,
     pub mark_dir: Option<PathBuf>,
 }
 
@@ -195,6 +197,8 @@ impl App {
             picker_output: None,
             file_info_lines: Vec::new(),
             file_info_scroll: 0,
+            plugin_cursor: 0,
+            plugin_scroll: 0,
             mark_dir: None,
         }
     }

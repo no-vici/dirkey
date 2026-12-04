@@ -282,7 +282,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         }
         InputMode::PluginSelect => {
             queue!(out, SetForegroundColor(Color::DarkGrey))?;
-            write!(out, "Press 1-9 to run plugin | Esc to cancel")?;
+            write!(out, "j/k:move  Enter:run  1-9:quick  Esc:cancel")?;
             queue!(out, ResetColor)?;
         }
         InputMode::Normal => {
