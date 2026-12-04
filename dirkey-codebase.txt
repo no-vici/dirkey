@@ -77,6 +77,86 @@ description: Optimizing Rust binary size, generating POSIX/Fish shell integratio
 - Provide shell integration snippets for `sh`/`bash`/`zsh` and `fish` that read the last directory from a temporary file (`-p` flag) upon exit.
 - Maintain clean release workflows for Linux (`x86_64`, `aarch64`) and macOS (Universal/Apple Silicon) suitable for a `homebrew-dirkey` tap and Arch `PKGBUILD`.
 
+--- FILE: .github/workflows/release.yml ---
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            archive: dirkey-linux-x86_64.tar.gz
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            archive: dirkey-linux-aarch64.tar.gz
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package binary
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/dirkey dist/
+          cp scripts/dirkey-cd.sh README.md LICENSE dist/
+          tar -czf ${{ matrix.archive }} -C dist .
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.archive }}
+
+  build-macos:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+
+      - name: Build universal binary
+        run: |
+          cargo build --release --target x86_64-apple-darwin
+          cargo build --release --target aarch64-apple-darwin
+          mkdir -p dist
+          lipo -create \
+            target/x86_64-apple-darwin/release/dirkey \
+            target/aarch64-apple-darwin/release/dirkey \
+            -output dist/dirkey
+
+      - name: Package binary
+        run: |
+          cp scripts/dirkey-cd.sh README.md LICENSE dist/
+          tar -czf dirkey-macos-universal.tar.gz -C dist .
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dirkey-macos-universal.tar.gz
+
 --- FILE: .gitignore ---
 /target
 
@@ -433,6 +513,8 @@ name = "dirkey"
 version = "0.1.0"
 edition = "2024"
 description = "A minimal, keyboard-first terminal file manager for Linux and macOS"
+license = "Apache-2.0"
+repository = "https://github.com/no-vici/dirkey"
 
 [dependencies]
 crossterm = "0.28"
@@ -653,8 +735,8 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc="A minimal, keyboard-first terminal file manager for Linux and macOS"
 arch=('x86_64' 'aarch64')
-url="https://github.com/dirkey/dirkey"
-license=('MIT')
+url="https://github.com/no-vici/dirkey"
+license=('Apache-2.0')
 depends=('gcc-libs')
 makedepends=('cargo')
 source=("$pkgname-$pkgver.tar.gz")
@@ -675,6 +757,10 @@ package() {
 }
 
 --- FILE: README.md ---
+<p align="center">
+  <img src="assets/dirkey.svg" width="96" alt="dirkey logo">
+</p>
+
 # dirkey
 
 A minimal, keyboard-first terminal file manager for Linux and macOS, inspired by `nnn`.
@@ -1495,7 +1581,7 @@ impl App {
     pub fn trash_targets(&mut self) {
         self.mode = InputMode::Normal;
 
-        let targets: Vec<PathBuf> = if !self.selection.is_empty() {
+        let targets: Vec<PathBuf> = if self.trash_sel && !self.selection.is_empty() {
             self.selection.iter().cloned().collect()
         } else if let Some(item) = self.tabs[self.active_tab]
             .entries
@@ -2939,6 +3025,10 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             )?;
             write!(out, " {} ", i + 1)?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        } else if app.tabs[i].active {
+            queue!(out, SetForegroundColor(Color::White))?;
+            write!(out, " {} ", i + 1)?;
+            queue!(out, ResetColor)?;
         } else {
             queue!(out, SetForegroundColor(Color::DarkGrey))?;
             write!(out, " {} ", i + 1)?;

@@ -458,6 +458,10 @@ fn handle_normal(
                 tab.cursor = tab.cursor.saturating_sub(10);
                 return Ok(false);
             }
+            KeyCode::Char('r') => {
+                app.batch_rename(out)?;
+                return Ok(false);
+            }
             _ => {}
         }
     }
@@ -517,6 +521,12 @@ fn handle_normal(
         }
         KeyCode::Char('f') => {
             app.open_file_info();
+        }
+        KeyCode::Char('?') => {
+            app.open_help();
+        }
+        KeyCode::Char('R') => {
+            app.batch_rename(out)?;
         }
         KeyCode::Char('c') => {
             app.duplicate_current();

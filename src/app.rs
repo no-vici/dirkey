@@ -540,6 +540,76 @@ impl App {
         }
         self.mode = InputMode::FileInfo;
     }
+
+    pub fn open_help(&mut self) {
+        self.file_info_scroll = 0;
+        self.file_info_lines = vec![
+            "Navigation:   j/k/Up/Down  h/Left (parent)  l/Enter (open)  g/G  ~  -".into(),
+            "Tabs (1-8):   1..8  Tab / Shift+Tab  q (close tab / quit)  Q / ^g (cd-quit)".into(),
+            "View & Sort:  . (hidden)  d (detail)  t (sort)  z (reverse)  f (file info)".into(),
+            "Filter/Mark:  / (filter)  Space (mark)  a (all)  A (invert)  ^a (clear)".into(),
+            "File Ops:     n (new f/d/s/h)  r (rename)  R/^r (batch rename)  c (dup)".into(),
+            "              x/^x (trash)  X (perm delete)  p (copy)  v (move)  y (yank)".into(),
+            "              * (toggle +x)  e ($EDITOR)  o (xdg-open)  ! (shell)  : (cmd)".into(),
+            "Other:        b (bookmarks)  ; (plugins)  ? (this help)".into(),
+        ];
+        self.mode = InputMode::FileInfo;
+    }
+
+    pub fn batch_rename(&mut self, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {
+        let targets: Vec<PathBuf> = if !self.selection.is_empty() {
+            let mut v: Vec<PathBuf> = self.selection.iter().cloned().collect();
+            v.sort();
+            v
+        } else {
+            self.tabs[self.active_tab]
+                .entries
+                .iter()
+                .map(|e| e.path.clone())
+                .collect()
+        };
+        if targets.is_empty() {
+            return Ok(());
+        }
+
+        let tmp = std::env::temp_dir().join(format!("dirkey-rename-{}", std::process::id()));
+        let orig_names: Vec<String> = targets
+            .iter()
+            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        fs::write(&tmp, orig_names.join("\n") + "\n")?;
+
+        plugin::open_in_editor(out, &tmp)?;
+
+        let edited = fs::read_to_string(&tmp).unwrap_or_default();
+        let _ = fs::remove_file(&tmp);
+
+        let new_names: Vec<&str> = edited.lines().collect();
+        if new_names.len() != targets.len() {
+            self.current().status_msg = "Batch rename aborted: line count mismatch".to_string();
+            return Ok(());
+        }
+
+        let mut renamed = 0usize;
+        for (old_path, new_name) in targets.iter().zip(new_names.iter()) {
+            let new_name = new_name.trim();
+            if new_name.is_empty() {
+                continue;
+            }
+            if let Some(old_name) = old_path.file_name().and_then(|n| n.to_str()) {
+                if old_name != new_name {
+                    let dest = old_path.with_file_name(new_name);
+                    if fs::rename(old_path, &dest).is_ok() {
+                        self.selection.remove(old_path);
+                        renamed += 1;
+                    }
+                }
+            }
+        }
+        self.refresh_all_tabs();
+        self.current().status_msg = format!("Batch renamed {} item(s)", renamed);
+        Ok(())
+    }
 }
 
 pub fn load_bookmarks() -> Vec<(char, PathBuf)> {
