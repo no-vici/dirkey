@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/dirkey.svg" width="96" alt="dirkey logo">
+</p>
+
 # dirkey
 
 A minimal, keyboard-first terminal file manager for Linux and macOS, inspired by `nnn`.
