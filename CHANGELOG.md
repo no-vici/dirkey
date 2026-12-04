@@ -8,7 +8,9 @@
 - Live Preview (`P`) via FIFO pipe with WezTerm / Foot / tmux auto-split.
 - Executable highlighting (`*`, green) and per-extension file colors.
 - Help popup (`?`), Batch Rename (`R` / `Ctrl+r`), and Fish wrapper (`scripts/dirkey-cd.fish`).
-- Synchronized terminal output and queued key-repeat draining for smooth scrolling.
+- Selection viewer (`V`), range selection (`M`), manual refresh (`Ctrl+l`), and `--print0` picker output.
+- `nnn`-style Open With (`o`: `Open with:` + `['g'ui] 'c'li?`) and real FIFO `NNN_PIPE` for plugins.
+- GitHub Actions CI workflow (`.github/workflows/ci.yml`) for Linux and macOS.
 
 ## [0.1.0] - 2026-12-04
 
