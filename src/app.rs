@@ -240,6 +240,17 @@ impl App {
             tab.refresh();
         } else if is_archive(&item.path) {
             self.mode = InputMode::ArchiveAction;
+        } else if is_non_text_file(&item.path) {
+            let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+            if let Err(e) = std::process::Command::new(opener)
+                .arg(&item.path)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            {
+                self.current().status_msg = format!("Open failed: {}", e);
+            }
         } else {
             plugin::open_in_editor(out, &item.path)?;
             self.current().refresh();
@@ -660,4 +671,44 @@ pub fn is_archive(path: &Path) -> bool {
     ]
     .iter()
     .any(|ext| name.ends_with(ext))
+}
+
+pub fn is_non_text_file(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "pdf"
+            | "epub"
+            | "djvu"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "bmp"
+            | "ico"
+            | "mp4"
+            | "mkv"
+            | "webm"
+            | "avi"
+            | "mov"
+            | "mp3"
+            | "flac"
+            | "wav"
+            | "ogg"
+            | "m4a"
+            | "doc"
+            | "docx"
+            | "xls"
+            | "xlsx"
+            | "ppt"
+            | "pptx"
+            | "odt"
+            | "ods"
+            | "odp"
+    )
 }
