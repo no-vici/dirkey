@@ -73,6 +73,10 @@ pub fn execute_plugin(
     use std::io::Read;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::DirBuilderExt;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
 
     // Private 0700 working dir per invocation
     let nonce = std::time::SystemTime::now()
@@ -106,12 +110,15 @@ pub fn execute_plugin(
     }
 
     // Reader thread: reads concurrently while plugin runs
+    let reader_done = Arc::new(AtomicBool::new(false));
+    let reader_done_clone = Arc::clone(&reader_done);
     let reader_path = pipe_file.clone();
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Ok(mut f) = fs::File::open(&reader_path) {
             let _ = f.read_to_end(&mut buf);
         }
+        reader_done_clone.store(true, Ordering::Release);
         buf
     });
 
@@ -136,9 +143,11 @@ pub fn execute_plugin(
     terminal::enable_raw_mode()?;
     execute!(out, EnterAlternateScreen, Hide)?;
 
-    // Unblock reader if plugin never opened the pipe, then signal EOF
-    if let Ok(w) = fs::OpenOptions::new().write(true).open(&pipe_file) {
-        drop(w);
+    // Unblock reader ONLY if it hasn't finished yet (e.g., plugin never opened the pipe)
+    if !reader_done.load(Ordering::Acquire) {
+        if let Ok(w) = fs::OpenOptions::new().write(true).open(&pipe_file) {
+            drop(w);
+        }
     }
     let data = reader.join().unwrap_or_default();
 
