@@ -1,0 +1,15 @@
+[package]
+name = "dirkey"
+version = "0.1.0"
+edition = "2024"
+description = "A minimal, keyboard-first terminal file manager for Linux and macOS"
+
+[dependencies]
+crossterm = "0.28"
+
+[profile.release]
+opt-level = "z"     # Tối ưu kích thước binary nhỏ gọn
+lto = true          # Link-Time Optimization
+codegen-units = 1   # Tối ưu hóa toàn cục
+strip = true        # Xóa debug symbols
+

@@ -1,0 +1,2115 @@
+DIRKEY CODEBASE
+================================================================================
+
+--- FILE: .agents/skills/dirkey-architecture/SKILL.md ---
+---
+name: dirkey-architecture
+description: Technical architecture, TUI rendering, multi-tab contexts, and nnn-compatible plugin implementation guide for the dirkey Rust file manager. Use when designing, scaffolding, or coding core features of dirkey.
+---
+
+# TECHNICAL SKILLS & ARCHITECTURE GUIDE
+
+## 1. Terminal UI & Event Loop (No Heavy Frameworks)
+- **Raw Mode Management:** Implement a `TerminalGuard` struct using RAII (`Drop` trait) to guarantee terminal restoration on normal exit or panic.
+- **Rendering:** Write directly to `Stdout` wrapped in a `BufWriter` using ANSI escape sequences. Avoid full-screen redraws; only redraw dirty lines or changed regions for maximum speed.
+- **Input Handling:** Support Vim-style navigation (`h`, `j`, `k`, `l`), arrow keys, `/` for instant type-to-nav filtering, and `q` to quit.
+
+## 2. Multi-Tab Management (Contexts)
+- **Data Structure:** Maintain a fixed or dynamic array of `Context` structs (e.g., 4 to 8 tabs, switchable via `1`-`8` or `Tab`).
+- **Context State:** Each tab must independently store:
+  - `current_dir: PathBuf`
+  - `entries: Vec<DirEntry>`
+  - `cursor_index: usize`
+  - `scroll_offset: usize`
+  - `filter_query: String`
+- **Cross-Tab Operations:** Maintain a global `selection: HashSet<PathBuf>` across all tabs so users can select files in Tab 1 and copy/move them into Tab 2.
+
+## 3. `nnn`-Compatible Plugin Architecture
+- **Language-Agnostic Execution:** Plugins are standalone executables (POSIX shell, Python, Rust, etc.) stored in `${XDG_CONFIG_HOME:-$HOME/.config}/<app_name>/plugins`.
+- **Context Passing (Environment Variables):** Before spawning a plugin via `std::process::Command`, export state to the child process:
+  - `NNN_PIPE`: Path to a named pipe (FIFO) or temporary file so the plugin can send commands back to the file manager (e.g., change directory, reload, clear selection).
+  - Selection list: Write selected file paths (null-separated `\0` or newline-separated) to a temporary selection file (e.g., `/tmp/<app>-sel`).
+  - Pass the currently hovered file path as `$1` and working directory as `PWD`.
+- **Terminal Handover:** Suspend raw mode and restore normal terminal state before running interactive plugins (like `fzf` or `$EDITOR`), then re-enter raw mode and refresh directory state upon plugin exit.
+
+## 4. Shell Integration (`cd` on Quit)
+- **Mechanism:** Never modify the parent shell's working directory directly (impossible in Unix). Instead:
+  - Accept a CLI flag `-p <file>` (or environment variable) specifying an output file path.
+  - On quit, write the active tab's `current_dir` to that file.
+  - Provide a lightweight POSIX shell wrapper function (`n() { app -p /tmp/lastd "$@"; cd "$(cat /tmp/lastd)"; }`) for `.bashrc` / `.zshrc`.
+
+## 5. Core Filesystem Operations
+- **Sorting:** Implement natural/version sorting (handling numeric filenames like `file2` before `file10`) alongside standard sort modes (modification time, size, extension, directories first).
+- **Safe Deletion:** Default to moving files to the system trash (`~/.local/share/Trash` on Linux, `~/.Trash` on macOS) or invoking an external trash utility, with permanent `rm` requiring explicit confirmation.
+
+--- FILE: .agents/skills/nnn-plugin-bridge/SKILL.md ---
+---
+name: nnn-plugin-bridge
+description: Implementing nnn-compatible plugin execution, environment variable exports, selection file serialization, and FIFO pipe communication.
+---
+
+# nnn-Compatible Plugin Bridge
+- Store plugins in `${XDG_CONFIG_HOME:-$HOME/.config}/dirkey/plugins`.
+- Export `DIRKEY_PIPE` (and alias `NNN_PIPE` for drop-in compatibility) pointing to a temporary FIFO pipe to read commands back from plugins (e.g., `0c` to change directory).
+- Write selected paths separated by null bytes (`\0`) to a temporary selection file before invoking the plugin.
+- Pass the currently hovered filename as `$1` and set the child process working directory to the active tab's `current_dir`.
+
+--- FILE: .agents/skills/posix-terminal-safety/SKILL.md ---
+---
+name: posix-terminal-safety
+description: Low-level POSIX terminal raw mode handling, panic hooks, signal handling (SIGWINCH), and clean TUI suspension when spawning external interactive tools.
+---
+
+# POSIX Terminal Safety & Handover
+- Always wrap terminal raw mode in an RAII guard implementing `Drop`.
+- Register a custom `std::panic::set_hook` that restores the terminal screen and cursor before printing the panic message.
+- Handle `SIGWINCH` to recalculate viewport dimensions and scroll offsets without crashing.
+- Before executing interactive child processes (`$EDITOR`, `fzf`, shell), exit alternate screen and raw mode; re-enter and force a full redraw immediately after the child exits.
+
+--- FILE: .agents/skills/release-packaging/SKILL.md ---
+---
+name: release-packaging
+description: Optimizing Rust binary size, generating POSIX/Fish shell integration wrappers for cd-on-quit, and creating Homebrew/AUR packaging manifests.
+---
+
+# Release & Packaging Guide
+- Keep release binaries under 500KB using `opt-level = "z"`, `lto = true`, `codegen-units = 1`, and `strip = true`.
+- Provide shell integration snippets for `sh`/`bash`/`zsh` and `fish` that read the last directory from a temporary file (`-p` flag) upon exit.
+- Maintain clean release workflows for Linux (`x86_64`, `aarch64`) and macOS (Universal/Apple Silicon) suitable for a `homebrew-dirkey` tap and Arch `PKGBUILD`.
+
+--- FILE: .gitignore ---
+/target
+
+--- FILE: AGENTS.md ---
+# PROJECT RULES & PHILOSOPHY
+
+## 1. Core Philosophy
+- **Radical Minimalism & Zero Bloat:** Do one thing and do it exceptionally well. No built-in file previewers, no heavy GUI abstractions, no background daemons, and no telemetry/network calls.
+- **User Sovereignty:** The user has full control over their filesystem and workflow. Never hide file metadata, never lock the user into proprietary formats, and never impose rigid workflows.
+- **0-Config First:** Sensible defaults out of the box. Customization is achieved via environment variables, CLI flags, or external scripts—not complex TOML/YAML/Lua configuration parsers.
+- **Unix Interoperability:** Delegate complex tasks (file viewing, fuzzy finding, archiving, diffing) to specialized external Unix tools (`$EDITOR`, `fzf`, `rg`, `tar`, etc.) via standard I/O and environment variables.
+
+## 2. Target Platforms
+- **Supported OS:** Linux and macOS (POSIX-compliant environments only).
+- **No Windows Support:** Do not add cross-platform abstractions or conditional compilation (`#[cfg(windows)]`) for Windows. Leverage Unix permissions, symlinks, signals, and POSIX standards directly.
+
+## 3. Dependency & Performance Constraints
+- **Minimal Dependency Tree:** Keep `Cargo.toml` lean to ensure fast compile times, tiny binary size, and minimal supply-chain risk.
+  - Allowed core crates: `crossterm` or `termion` (terminal raw mode/events), `libc` / `nix` (POSIX syscalls), `bitflags`.
+  - Avoid heavy async runtimes (`tokio`) unless strictly necessary; prefer lightweight OS threads (`std::thread`) or non-blocking polling (`poll`/`epoll`/`kqueue`) for I/O.
+- **Instant Startup & Low Memory:** Startup time must be under 10ms. Resident memory usage should stay minimal (target < 5MB) by streaming directory entries and avoiding unnecessary heap allocations (`Cow<str>`, `&OsStr`).
+
+## 4. Coding Standards (Rust)
+- **Error Handling:** Never `unwrap()` or `expect()` on filesystem or I/O operations. Surface errors cleanly in the terminal status bar without crashing the TUI.
+- **Terminal Safety:** Always restore terminal state (exit raw mode, show cursor, leave alternate screen) on exit, including on panics (`std::panic::set_hook`).
+- **Modularity:** Keep the core binary focused strictly on navigation, tabs (contexts), selection, and basic file operations (`cp`, `mv`, `rm`, `mkdir`, `rename`).
+
+--- FILE: Cargo.lock ---
+# This file is automatically @generated by Cargo.
+# It is not intended for manual editing.
+version = 4
+
+[[package]]
+name = "bitflags"
+version = "2.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+
+[[package]]
+name = "cfg-if"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "crossterm"
+version = "0.28.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "829d955a0bb380ef178a640b91779e3987da38c9aea133b20614cfed8cdea9c6"
+dependencies = [
+ "bitflags",
+ "crossterm_winapi",
+ "mio",
+ "parking_lot",
+ "rustix",
+ "signal-hook",
+ "signal-hook-mio",
+ "winapi",
+]
+
+[[package]]
+name = "crossterm_winapi"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acdd7c62a3665c7f6830a51635d9ac9b23ed385797f70a83bb8bafe9c572ab2b"
+dependencies = [
+ "winapi",
+]
+
+[[package]]
+name = "dirkey"
+version = "0.1.0"
+dependencies = [
+ "crossterm",
+]
+
+[[package]]
+name = "errno"
+version = "0.3.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "libc"
+version = "0.2.191"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
+name = "linux-raw-sys"
+version = "0.4.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d26c52dbd32dccf2d10cac7725f8eae5296885fb5703b261f7d0a0739ec807ab"
+
+[[package]]
+name = "lock_api"
+version = "0.4.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
+name = "log"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "mio"
+version = "1.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee"
+dependencies = [
+ "libc",
+ "log",
+ "wasi",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "parking_lot"
+version = "0.12.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
+dependencies = [
+ "lock_api",
+ "parking_lot_core",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.9.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "redox_syscall",
+ "smallvec",
+ "windows-link",
+]
+
+[[package]]
+name = "redox_syscall"
+version = "0.5.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+dependencies = [
+ "bitflags",
+]
+
+[[package]]
+name = "rustix"
+version = "0.38.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fdb5bc1ae2baa591800df16c9ca78619bf65c0488b41b96ccec5d11220d8c154"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "scopeguard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "signal-hook"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d881a16cf4426aa584979d30bd82cb33429027e42122b169753d6ef1085ed6e2"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
+name = "signal-hook-mio"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b75a19a7a740b25bc7944bdee6172368f988763b744e3d4dfe753f6b4ece40cc"
+dependencies = [
+ "libc",
+ "mio",
+ "signal-hook",
+]
+
+[[package]]
+name = "signal-hook-registry"
+version = "1.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
+dependencies = [
+ "errno",
+ "libc",
+]
+
+[[package]]
+name = "smallvec"
+version = "1.16.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "wasi"
+version = "0.11.1+wasi-snapshot-preview1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
+
+[[package]]
+name = "winapi"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
+dependencies = [
+ "winapi-i686-pc-windows-gnu",
+ "winapi-x86_64-pc-windows-gnu",
+]
+
+[[package]]
+name = "winapi-i686-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+
+[[package]]
+name = "winapi-x86_64-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.59.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
+dependencies = [
+ "windows-targets",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
+]
+
+[[package]]
+name = "windows-targets"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
+dependencies = [
+ "windows_aarch64_gnullvm",
+ "windows_aarch64_msvc",
+ "windows_i686_gnu",
+ "windows_i686_gnullvm",
+ "windows_i686_msvc",
+ "windows_x86_64_gnu",
+ "windows_x86_64_gnullvm",
+ "windows_x86_64_msvc",
+]
+
+[[package]]
+name = "windows_aarch64_gnullvm"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+
+[[package]]
+name = "windows_aarch64_msvc"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
+
+[[package]]
+name = "windows_i686_gnu"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
+
+[[package]]
+name = "windows_i686_gnullvm"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
+
+[[package]]
+name = "windows_i686_msvc"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
+
+[[package]]
+name = "windows_x86_64_gnu"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
+
+[[package]]
+name = "windows_x86_64_gnullvm"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
+
+[[package]]
+name = "windows_x86_64_msvc"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+
+--- FILE: Cargo.toml ---
+[package]
+name = "dirkey"
+version = "0.1.0"
+edition = "2024"
+description = "A minimal, keyboard-first terminal file manager for Linux and macOS"
+
+[dependencies]
+crossterm = "0.28"
+
+[profile.release]
+opt-level = "z"     # Tối ưu kích thước binary nhỏ gọn
+lto = true          # Link-Time Optimization
+codegen-units = 1   # Tối ưu hóa toàn cục
+strip = true        # Xóa debug symbols
+
+--- FILE: PKGBUILD ---
+# Maintainer: Dirkey Contributors
+pkgname=dirkey
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="A minimal, keyboard-first terminal file manager for Linux and macOS"
+arch=('x86_64' 'aarch64')
+url="https://github.com/dirkey/dirkey"
+license=('MIT')
+depends=('gcc-libs')
+makedepends=('cargo')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --release --locked 2>/dev/null || cargo build --release
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  install -Dm755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+  install -Dm644 "scripts/dirkey-cd.sh" "$pkgdir/usr/share/$pkgname/dirkey-cd.sh"
+  install -Dm644 "README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+}
+
+--- FILE: README.md ---
+# dirkey
+
+A radical minimalist, keyboard-first terminal file manager written in Rust for **Linux** and **macOS**. Inspired by the zero-bloat philosophy of `nnn`.
+
+## Features
+
+- **Zero Bloat & Instant Startup:** Single lightweight dependency (`crossterm`), sub-10ms startup, minimal memory footprint, and no built-in previewers or background daemons.
+- **8 Independent Tabs (Contexts):** Switch seamlessly across 8 workspaces (`1`–`8` or `Tab`/`Shift+Tab`) with cross-tab multi-selection (`Space`) for copy (`p`) and move (`v`).
+- **Vim-First Navigation & Type-to-Nav:** Navigate with `h/j/k/l`, jump with `g/G/~`, and filter directories in real time with `/`.
+- **Safe File Operations:** Create files/nested directories (`n`), rename (`Ctrl+r`), and move items safely to the system trash (`Ctrl+x` -> `~/.Trash` on macOS, FreeDesktop Trash on Linux).
+- **`nnn`-Compatible Plugin Bridge:** Drop executable scripts into `~/.config/dirkey/plugins` and trigger them via `;`. Exports `NNN_PIPE`, `NNN_SEL`, and `$1`.
+- **Shell Integration (`cd` on quit):** Native `-p` flag support for Fish, Zsh, and Bash.
+
+## Installation
+
+### Build from Source
+
+```bash
+git clone https://github.com
+cd dirkey
+cargo build --release
+sudo cp target/release/dirkey /usr/local/bin/
+```
+
+## Keybindings
+
+| Key | Action |
+| :--- | :--- |
+| `j` / `k` or `Down` / `Up` | Move cursor down / up |
+| `h` / `l` or `Left` / `Right` | Parent directory / Enter directory or open in `$EDITOR` |
+| `g` / `G` / `~` | Jump to top / bottom / `$HOME` |
+| `1` – `8` or `Tab` / `Shift+Tab` | Switch between 8 tabs |
+| `/` | Real-time type-to-nav filter (`Enter` to keep, `Esc` to clear) |
+| `.` | Toggle hidden files |
+| `Space` | Toggle mark on hovered item (cross-tab selection) |
+| `u` | Clear all marked selections |
+| `p` / `v` | Copy / Move marked items to active tab directory |
+| `n` | Create new file (append `/` to create directory) |
+| `Ctrl+r` | Rename hovered item |
+| `Ctrl+x` | Move hovered or marked items to system Trash |
+| `;` | Open plugin menu (`~/.config/dirkey/plugins`) |
+| `q` or `Ctrl+c` | Quit `dirkey` |
+
+## Shell Integration (`cd` on quit)
+
+### Fish (`~/.config/fish/functions/d.fish`)
+```fish
+function d --wraps dirkey --description 'dirkey with cd on quit'
+    set -l tmpfile (mktemp -t dirkey-cd.XXXXXX)
+    command dirkey -p tmpfile argv
+    if test -f \$tmpfile
+        set -l target (cat \$tmpfile)
+        rm -f \$tmpfile
+        if test -n "target" -a -d "target" -a "target" != "PWD"
+            cd "\$target"
+        end
+    end
+end
+```
+
+### Zsh (`~/.zshrc`) & Bash (`~/.bashrc`)
+```sh
+d() {
+    local tmpfile
+    tmpfile="\$(mktemp -t dirkey-cd.XXXXXX)"
+    command dirkey -p "tmpfile" "@"
+    if [ -f "\$tmpfile" ]; then
+        local target
+        target="(cat "tmpfile")"
+        rm -f "\$tmpfile"
+        if [ -n "\(target" ] && [ -d "\)target" ] && [ "target" != "PWD" ]; then
+            cd "\$target" || return
+        fi
+    fi
+}
+```
+
+## Plugins (`nnn`-compatible)
+
+Place any executable script inside `~/.config/dirkey/plugins/` (`chmod +x`). `dirkey` exports:
+- `NNN_PIPE` / `DIRKEY_PIPE`: Write `0c/new/path` to change the active tab's directory.
+- `NNN_SEL` / `DIRKEY_SEL`: Path to a null-delimited (`\0`) list of selected files.
+- `$1`: Currently hovered filename.
+
+Example `fzcd` plugin (`~/.config/dirkey/plugins/fzcd`):
+```sh
+#!/usr/bin/env sh
+sel=\$(find . -maxdepth 4 -type d 2>/dev/null | fzf)
+if [ -n "\(sel" ] && [ -n "\)NNN_PIPE" ]; then
+    printf "0c%s" "\$(realpath "sel")" > "NNN_PIPE"
+fi
+```
+
+## License
+
+MIT / Apache-2.0
+
+--- FILE: docs/dirkey-manual/dirkey-manual.tex ---
+\setuppapersize[A4]
+\setuplayout[
+  location=middle,
+  width=middle,
+  height=middle,
+  topspace=0.95cm,
+  bottomspace=1.5cm,
+  header=0.6cm,
+  headerdistance=1.0cm
+]
+
+\setupbodyfont[pagella, 11pt]
+\setuphead[section][style=\bfa]
+\setuphead[title][align=middle]
+\setupitemize[each][indentnext=no]
+
+\setupinteraction[
+  state=start,
+  title={Dirkey Manual},
+  subtitle={A minimal, keyboard-first terminal file manager for Linux and macOS (Version 0.1.0)},
+  author={Dirkey Contributors},
+  subject={User manual and keyboard shortcut reference for the Dirkey terminal file manager},
+  keyword={Dirkey, nnn, Rust, terminal file manager, keyboard shortcuts, manual},
+]
+
+\placebookmarks[section,subsection]
+\setupinteractionscreen[option=bookmark]
+
+% Keycaps follow Foliokey/Sioyek's TikZ macro. Needs ConTeXt's TikZ module (PGF).
+\usemodule[tikz]
+\usetikzlibrary[backgrounds,calc]
+
+\def\keystroke#1{%
+  \starttikzpicture[baseline=(key.base), very thin, line cap=round, black, rounded corners=0pt]%
+    \node [draw, fill=white, fill opacity=1, rectangle, rounded corners=2pt, inner sep=1pt, minimum width=1.2em, font=\ss\tfx] (key) {#1\strut};
+    \startscope[on background layer]
+      \draw [rounded corners=1pt, fill=white] ($ (key.north west) + (-2pt, 2pt) $) rectangle ($ (key.south east) + (2pt, -2pt) $);
+      \fill [gray!60] ($ (key.south west) + (2pt, 0.1pt) $) -- ($ (key.south west) + (-1pt, -2pt) $)
+                  -- ($ (key.south east) + (1pt, -2pt) $)  -- ($ (key.south east) + (-2pt, 0.1pt) $) -- cycle;
+      \fill [gray!60] ($ (key.south east) + (-0.1pt, 2pt) $) -- ($ (key.south east) + (2pt, -1pt) $)
+                  -- ($ (key.north east) + (2pt, 1pt) $)    -- ($ (key.north east) + (-0.1pt, -2pt) $) -- cycle;
+    \stopscope
+    \draw ($ (key.north west) + (0.1pt, -2pt) $) -- ($ (key.north west) + (-2pt, 1pt) $);
+    \draw ($ (key.north west) + (2pt, -0.1pt) $) -- ($ (key.north west) + (-1pt, 2pt) $);
+    \draw ($ (key.north east) + (-0.1pt, -2pt) $) -- ($ (key.north east) + (2pt, 1pt) $);
+    \draw ($ (key.north east) + (-2pt, -0.1pt) $) -- ($ (key.north east) + (1pt, 2pt) $);
+    \draw ($ (key.south west) + (0.1pt, 2pt) $) -- ($ (key.south west) + (-2pt, -1pt) $);
+    \draw ($ (key.south west) + (2pt, 0.1pt) $) -- ($ (key.south west) + (-1pt, -2pt) $);
+    \draw ($ (key.south east) + (-0.1pt, 2pt) $) -- ($ (key.south east) + (2pt, -1pt) $);
+    \draw ($ (key.south east) + (-2pt, 0.1pt) $) -- ($ (key.south east) + (-1pt, -2pt) $);
+  \stoptikzpicture%
+}
+
+% Define page number with keystroke style.
+\def\pagenum#1{%
+  \keystroke{#1}%
+}
+\setuppagenumbering[state=start, location={header,middle}, command=\pagenum]
+
+\startluacode
+  interfaces.definecommand("keycombo", {
+    arguments = { { "content", "string" } },
+    macro = function(spec)
+      local first = true
+      for part in string.gmatch(spec, "[^+]+") do
+        if part ~= "" then
+          if not first then context("+") end
+          context("\\keystroke{") context(part) context("}")
+          first = false
+        end
+      end
+    end,
+  })
+\stopluacode
+
+\starttext
+
+\startalignment[middle]
+  \title{Dirkey Manual}
+
+  \blank[small]
+
+  \it{A minimal, keyboard-first terminal file manager for Linux and macOS.\\
+  Version 0.1.0}
+\stopalignment
+
+\blank[big]
+
+Dirkey is a minimal Rust terminal file manager inspired by \type{nnn}. It
+focuses on instant startup, low memory usage, and pure keyboard navigation:
+multi-tab contexts (\keystroke{1}--\keystroke{8}), live filtering, batch
+selection, safe trash-first file operations, \type{cd}-on-quit shell
+integration, and an \type{nnn}-compatible plugin bridge. You can launch it
+directly in any directory: \type{dirkey [path]}.
+
+Keycaps follow the Foliokey/Sioyek convention: \keystroke{j} means one key
+press, while \keycombo{Ctrl+g} means holding \keystroke{Ctrl} and pressing
+\keystroke{g}.
+
+\section{Navigation}
+
+Dirkey uses Vim-style directional keys alongside standard arrow keys:
+
+\startitemize
+  \item \keystroke{j} / \keystroke{Down}: move cursor down one entry.
+  \item \keystroke{k} / \keystroke{Up}: move cursor up one entry.
+  \item \keystroke{h} / \keystroke{Left}: go to parent directory (preserving cursor on the previous directory).
+  \item \keystroke{l} / \keystroke{Right} / \keystroke{Enter}: enter directory or open file in \type{\$EDITOR}.
+  \item \keystroke{g} / \keystroke{Home}: jump to the first entry.
+  \item \keystroke{G} / \keystroke{End}: jump to the last entry.
+  \item \keycombo{Ctrl+d} / \keycombo{Ctrl+u}: jump down or up by 10 entries.
+  \item \keystroke{\~{}}: jump to \type{\$HOME}.
+  \item \keystroke{.}: toggle hidden (dot) files.
+\stopitemize
+
+\section{Multi-Tab Contexts (1--8)}
+
+Dirkey provides 8 independent tab contexts displayed in the top bar:
+
+\startitemize
+  \item \keystroke{1}--\keystroke{8}: switch immediately to tab 1 through 8.
+  \item Each tab maintains its own working directory, cursor position, scroll offset, filter query, and hidden-file toggle.
+  \item The active selection set is shared across all tabs, making cross-directory copy and move effortless.
+\stopitemize
+
+\section{Filtering and Selection}
+
+\startitemize
+  \item \keystroke{/}: enter live filter mode. Type to narrow the current directory; press \keystroke{Enter} to keep the filter or \keystroke{Esc} to clear it.
+  \item \keystroke{Space}: toggle selection on the current item and advance the cursor.
+  \item \keystroke{a}: select all visible items in the current directory.
+  \item \keystroke{A}: invert selection for all visible items.
+  \item \keycombo{Ctrl+a}: clear the entire selection.
+\stopitemize
+
+\section{File Operations}
+
+\startitemize
+  \item \keystroke{n}: create a new file (or directory if the name ends with \type{/}).
+  \item \keystroke{r}: rename the item under the cursor.
+  \item \keystroke{x}: move the selection (or hovered item) to Trash after confirmation (\keystroke{y}/\keystroke{Y}).
+  \item \keystroke{p}: copy selected items into the current directory.
+  \item \keystroke{v}: move selected items into the current directory.
+\stopitemize
+
+\section{CD-on-Quit and Shell Integration}
+
+Pressing \keystroke{Q} or \keycombo{Ctrl+g} exits Dirkey and writes the active
+directory to \type{\$DIRKEY_LASTD} (defaulting to
+\type{\~/.config/dirkey/.lastd}). Source \type{scripts/dirkey-cd.sh} in your
+shell configuration to use the \type{n} wrapper function, which automatically
+changes your shell's working directory upon exit.
+
+Pressing \keystroke{q} exits normally without changing the shell directory.
+
+\section{Plugins}
+
+Dirkey discovers executable scripts in \type{\~/.config/dirkey/plugins} (or
+\type{\$XDG_CONFIG_HOME/dirkey/plugins}) and maps them by their first
+character:
+
+\startitemize
+  \item \keystroke{;}: open the plugin selector menu.
+  \item Press the plugin's key to execute it with \type{nnn}-compatible environment variables (\type{NNN_SEL}, hovered file, and current directory).
+\stopitemize
+
+\section{Installation \& Environment}
+
+On Arch Linux and Manjaro, run \type{./scripts/arch-install.sh} to build the
+release binary and install it to \type{/usr/local/bin/dirkey} along with
+\type{/usr/local/share/dirkey/dirkey-cd.sh}.
+
+\startitemize
+  \item \type{\$EDITOR}: external editor used when opening files (defaults to \type{vi}).
+  \item \type{\$DIRKEY_LASTD}: path where \keystroke{Q} / \keycombo{Ctrl+g} writes the \type{cd} command.
+  \item \type{\$XDG_CONFIG_HOME/dirkey/plugins}: directory for executable plugins.
+\stopitemize
+
+\section{Quick Reference}
+
+\starttabulate[|l|p|]
+\NC \bf{Key} \NC \bf{Action} \NC\NR
+\HL
+\NC \keystroke{j} / \keystroke{k} / \keystroke{Down} / \keystroke{Up} \NC Move cursor down / up \NC\NR
+\NC \keystroke{h} / \keystroke{l} / \keystroke{Enter} \NC Parent directory / Enter directory or open file \NC\NR
+\NC \keystroke{g} / \keystroke{G} \NC Jump to first / last entry \NC\NR
+\NC \keycombo{Ctrl+d} / \keycombo{Ctrl+u} \NC Jump down / up 10 entries \NC\NR
+\NC \keystroke{\~{}} / \keystroke{.} \NC Jump to \type{\$HOME} / Toggle hidden files \NC\NR
+\NC \keystroke{1}--\keystroke{8} \NC Switch between tab contexts 1--8 \NC\NR
+\NC \keystroke{/} \NC Live filter (\keystroke{Enter} keep, \keystroke{Esc} clear) \NC\NR
+\NC \keystroke{Space} / \keystroke{a} / \keystroke{A} \NC Toggle select / Select all / Invert selection \NC\NR
+\NC \keycombo{Ctrl+a} \NC Clear selection \NC\NR
+\NC \keystroke{n} / \keystroke{r} / \keystroke{x} \NC New file or dir (\type{/}) / Rename / Trash \NC\NR
+\NC \keystroke{p} / \keystroke{v} \NC Copy / Move selected items here \NC\NR
+\NC \keystroke{;} \NC Open plugin selector menu \NC\NR
+\NC \keystroke{q} \NC Quit \NC\NR
+\NC \keystroke{Q} / \keycombo{Ctrl+g} \NC Quit and change shell directory (\type{cd}-on-quit) \NC\NR
+\stoptabulate
+
+\stoptext
+
+--- FILE: scripts/arch-install.sh ---
+#!/usr/bin/env bash
+# Build the Arch/Manjaro package from a clean temporary directory and install it.
+set -euo pipefail
+
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+  echo "error: do not run arch-install as root; makepkg refuses to run as root" >&2
+  echo "       run it as your normal user; pacman uses sudo for installation" >&2
+  exit 1
+fi
+
+if ! command -v makepkg >/dev/null 2>&1; then
+  echo "error: makepkg not found (this is for Manjaro/Arch)" >&2
+  exit 1
+fi
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+# Build source tarball (does not modify source tree).
+"$root/scripts/make-source-tarball.sh" >/dev/null
+
+version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+if [[ -z "$version" ]]; then
+  echo "could not read version from Cargo.toml" >&2
+  exit 1
+fi
+
+tarball="dirkey-$version.tar.gz"
+if [[ ! -f "$tarball" ]]; then
+  echo "source tarball not found: $tarball" >&2
+  exit 1
+fi
+
+# Separate empty build dir; $srcdir = $build/src, not <repo>/src.
+build="$(mktemp -d)"
+trap 'rm -rf "$build"' EXIT
+
+cp PKGBUILD "$tarball" "$build"/
+cd "$build"
+
+# -C -si --nocheck; "$@" allows extra makepkg flags.
+makepkg -C -si --nocheck "$@"
+
+--- FILE: scripts/arch-uninstall.sh ---
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "Removing manual dirkey installation from /usr/local..."
+sudo rm -f /usr/local/bin/dirkey
+sudo rm -rf /usr/local/share/dirkey
+
+echo "Done. You can now install via makepkg using:"
+echo "  ./scripts/arch-install.sh"
+
+--- FILE: scripts/dirkey-cd.sh ---
+# POSIX shell integration for dirkey cd-on-quit (Ctrl+G or Q)
+# Source this file in your ~/.bashrc or ~/.zshrc:
+#   source /path/to/dirkey-cd.sh
+
+d() {
+    # Block nesting of dirkey in subshells
+    if [ -n "$DIRKEY_LVL" ] && [ "$DIRKEY_LVL" -ge 1 ]; then
+        echo "dirkey is already running"
+        return 1
+    fi
+
+    export DIRKEY_LASTD="${XDG_CONFIG_HOME:-$HOME/.config}/dirkey/.lastd"
+    rm -f "$DIRKEY_LASTD"
+
+    DIRKEY_LVL=1 dirkey "$@"
+
+    if [ -f "$DIRKEY_LASTD" ]; then
+        . "$DIRKEY_LASTD"
+        rm -f "$DIRKEY_LASTD"
+    fi
+}
+
+--- FILE: scripts/dump-codebase.py ---
+#!/usr/bin/env python3
+"""Concatenate Dirkey's text sources into one file for easy review/sharing.
+
+Usage:
+    python3 scripts/dump-codebase.py
+    python3 scripts/dump-codebase.py --output /tmp/dirkey.txt
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_OUTPUT = ROOT / "dirkey-codebase.txt"
+
+TEXT_SUFFIXES = {
+    ".config",
+    ".desktop",
+    ".lock",
+    ".md",
+    ".py",
+    ".rs",
+    ".sh",
+    ".svg",
+    ".tex",
+    ".toml",
+    ".txt",
+    ".yaml",
+    ".yml",
+}
+TEXT_NAMES = {"PKGBUILD", "LICENSE", ".gitignore"}
+SKIP_DIRS = {".git", "target", "pkg", "__pycache__", ".venv", "docs/_build"}
+SKIP_PATH_PARTS = {"cargo-home"}
+
+
+def is_text_file(path: Path) -> bool:
+    return path.name in TEXT_NAMES or path.suffix.lower() in TEXT_SUFFIXES
+
+
+def should_skip(path: Path, root: Path, output: Path) -> bool:
+    relative = path.relative_to(root)
+    parts = relative.parts
+
+    if path == output:
+        return True
+    if any(part in SKIP_DIRS for part in parts):
+        return True
+    if any(part in SKIP_PATH_PARTS for part in parts):
+        return True
+    # makepkg extracts a duplicate source tree here; only src/*.rs are wanted.
+    if len(parts) >= 2 and parts[0] == "src" and parts[1].startswith("dirkey-"):
+        return True
+    if relative.name == "dirkey-codebase.txt":
+        return True
+    return not is_text_file(path)
+
+
+def collect_files(root: Path, output: Path) -> list[Path]:
+    files = [
+        path
+        for path in root.rglob("*")
+        if path.is_file() and not should_skip(path, root, output)
+    ]
+    return sorted(files, key=lambda p: p.relative_to(root).as_posix())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_OUTPUT,
+        help=f"output file (default: {DEFAULT_OUTPUT})",
+    )
+    args = parser.parse_args()
+
+    output = args.output.resolve()
+    files = collect_files(ROOT, output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    with output.open("w", encoding="utf-8", newline="\n") as out:
+        out.write("DIRKEY CODEBASE\n")
+        out.write("=" * 80 + "\n\n")
+        for path in files:
+            relative = path.relative_to(ROOT).as_posix()
+            out.write(f"--- FILE: {relative} ---\n")
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            out.write(text.rstrip("\n"))
+            out.write("\n\n")
+
+    print(f"wrote {output} ({len(files)} files)")
+
+
+if __name__ == "__main__":
+    main()
+
+--- FILE: scripts/make-source-tarball.sh ---
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+if [[ -z "$version" ]]; then
+  echo "could not read version from Cargo.toml" >&2
+  exit 1
+fi
+
+tarball="dirkey-$version.tar.gz"
+tar \
+  --exclude='./target' \
+  --exclude='./.git' \
+  --exclude="./$tarball" \
+  --transform="s,^\.,dirkey-$version," \
+  -czf "$tarball" .
+
+echo "Created $tarball"
+
+--- FILE: src/app.rs ---
+use crate::{
+    fs_ops::{self, FileItem},
+    plugin,
+};
+use std::{
+    collections::HashSet,
+    fs,
+    io::{self, BufWriter},
+    path::{Path, PathBuf},
+};
+
+pub const MAX_TABS: usize = 8;
+
+#[derive(PartialEq, Eq)]
+pub enum InputMode {
+    Normal,
+    Filter,
+    NewItem,
+    Rename,
+    ConfirmTrash,
+    PluginSelect,
+}
+
+pub struct TabContext {
+    pub current_dir: PathBuf,
+    pub prev_dir: Option<PathBuf>,
+    pub all_entries: Vec<FileItem>,
+    pub entries: Vec<FileItem>,
+    pub cursor: usize,
+    pub scroll_offset: usize,
+    pub show_hidden: bool,
+    pub filter_query: String,
+    pub status_msg: String,
+}
+
+impl TabContext {
+    pub fn new(dir: PathBuf) -> Self {
+        let mut ctx = Self {
+            current_dir: dir,
+            prev_dir: None,
+            all_entries: Vec::new(),
+            entries: Vec::new(),
+            cursor: 0,
+            scroll_offset: 0,
+            show_hidden: false,
+            filter_query: String::new(),
+            status_msg: String::new(),
+        };
+        ctx.refresh();
+        ctx
+    }
+
+    pub fn refresh(&mut self) {
+        match fs_ops::read_directory(&self.current_dir, self.show_hidden) {
+            Ok(items) => {
+                self.all_entries = items;
+                self.apply_filter();
+            }
+            Err(e) => {
+                self.all_entries.clear();
+                self.entries.clear();
+                self.status_msg = format!("Error: {}", e);
+            }
+        }
+    }
+
+    pub fn apply_filter(&mut self) {
+        if self.filter_query.is_empty() {
+            self.entries = self.all_entries.clone();
+        } else {
+            let q = self.filter_query.to_lowercase();
+            self.entries = self
+                .all_entries
+                .iter()
+                .filter(|item| item.name.to_lowercase().contains(&q))
+                .cloned()
+                .collect();
+        }
+
+        if self.cursor >= self.entries.len() {
+            self.cursor = self.entries.len().saturating_sub(1);
+        }
+        self.scroll_offset = 0;
+    }
+
+    pub fn move_up(&mut self) {
+        if self.cursor > 0 {
+            self.cursor -= 1;
+        }
+    }
+
+    pub fn move_down(&mut self) {
+        if !self.entries.is_empty() && self.cursor + 1 < self.entries.len() {
+            self.cursor += 1;
+        }
+    }
+
+    pub fn go_parent(&mut self) {
+        if let Some(parent) = self.current_dir.parent() {
+            let old_dir = self.current_dir.clone();
+            self.prev_dir = Some(old_dir.clone());
+            self.current_dir = parent.to_path_buf();
+            self.filter_query.clear();
+            self.status_msg.clear();
+            self.cursor = 0;
+            self.scroll_offset = 0;
+            self.refresh();
+
+            if let Some(pos) = self.entries.iter().position(|e| e.path == old_dir) {
+                self.cursor = pos;
+            }
+        }
+    }
+
+    pub fn adjust_scroll(&mut self, list_height: usize) {
+        if list_height == 0 {
+            return;
+        }
+        if self.cursor < self.scroll_offset {
+            self.scroll_offset = self.cursor;
+        } else if self.cursor >= self.scroll_offset + list_height {
+            self.scroll_offset = self.cursor - list_height + 1;
+        }
+    }
+}
+
+pub struct App {
+    pub tabs: Vec<TabContext>,
+    pub active_tab: usize,
+    pub mode: InputMode,
+    pub input_buffer: String,
+    pub selection: HashSet<PathBuf>,
+    pub plugins: Vec<(String, PathBuf)>,
+}
+
+impl App {
+    pub fn new(start_dir: PathBuf) -> Self {
+        let mut tabs = Vec::with_capacity(MAX_TABS);
+        for _ in 0..MAX_TABS {
+            tabs.push(TabContext::new(start_dir.clone()));
+        }
+        Self {
+            tabs,
+            active_tab: 0,
+            mode: InputMode::Normal,
+            input_buffer: String::new(),
+            selection: HashSet::new(),
+            plugins: Vec::new(),
+        }
+    }
+
+    pub fn current(&mut self) -> &mut TabContext {
+        &mut self.tabs[self.active_tab]
+    }
+
+    pub fn refresh_all_tabs(&mut self) {
+        for tab in &mut self.tabs {
+            tab.refresh();
+        }
+    }
+
+    pub fn toggle_select(&mut self) {
+        let tab = &mut self.tabs[self.active_tab];
+        if let Some(item) = tab.entries.get(tab.cursor).cloned() {
+            if !self.selection.remove(&item.path) {
+                self.selection.insert(item.path);
+            }
+            tab.move_down();
+        }
+    }
+
+    pub fn enter_or_open(&mut self, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {
+        let item = match self.tabs[self.active_tab].entries.get(self.tabs[self.active_tab].cursor) {
+            Some(it) => it.clone(),
+            None => return Ok(()),
+        };
+
+        if item.is_dir {
+            let tab = self.current();
+            tab.prev_dir = Some(tab.current_dir.clone());
+            tab.current_dir = item.path;
+            tab.filter_query.clear();
+            tab.status_msg.clear();
+            tab.cursor = 0;
+            tab.scroll_offset = 0;
+            tab.refresh();
+        } else {
+            plugin::open_in_editor(out, &item.path)?;
+            self.current().refresh();
+        }
+        Ok(())
+    }
+
+    pub fn create_new_item(&mut self) {
+        let name = self.input_buffer.trim().to_string();
+        self.input_buffer.clear();
+        self.mode = InputMode::Normal;
+
+        if name.is_empty() {
+            return;
+        }
+
+        let target = self.tabs[self.active_tab].current_dir.join(&name);
+        let res = if name.ends_with('/') {
+            fs::create_dir_all(&target)
+        } else {
+            if let Some(parent) = target.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&target)
+                .map(|_| ())
+        };
+
+        self.refresh_all_tabs();
+        self.current().status_msg = match res {
+            Ok(_) => format!("Created: {}", name),
+            Err(e) => format!("Create failed: {}", e),
+        };
+    }
+
+    pub fn rename_current_item(&mut self) {
+        let new_name = self.input_buffer.trim().to_string();
+        self.input_buffer.clear();
+        self.mode = InputMode::Normal;
+
+        if new_name.is_empty() {
+            return;
+        }
+
+        let tab = &self.tabs[self.active_tab];
+        let Some(item) = tab.entries.get(tab.cursor).cloned() else {
+            return;
+        };
+
+        let dest = tab.current_dir.join(&new_name);
+        if item.path == dest {
+            return;
+        }
+
+        match fs::rename(&item.path, &dest) {
+            Ok(_) => {
+                self.selection.remove(&item.path);
+                self.refresh_all_tabs();
+                self.current().status_msg = format!("Renamed to: {}", new_name);
+            }
+            Err(e) => {
+                self.current().status_msg = format!("Rename failed: {}", e);
+            }
+        }
+    }
+
+    pub fn trash_targets(&mut self) {
+        self.mode = InputMode::Normal;
+
+        let targets: Vec<PathBuf> = if !self.selection.is_empty() {
+            self.selection.iter().cloned().collect()
+        } else if let Some(item) = self.tabs[self.active_tab]
+            .entries
+            .get(self.tabs[self.active_tab].cursor)
+        {
+            vec![item.path.clone()]
+        } else {
+            return;
+        };
+
+        let mut moved = 0;
+        let mut last_err = None;
+
+        for path in &targets {
+            match fs_ops::move_to_trash(path) {
+                Ok(_) => {
+                    self.selection.remove(path);
+                    moved += 1;
+                }
+                Err(e) => last_err = Some(format!("Trash failed: {}", e)),
+            }
+        }
+
+        self.refresh_all_tabs();
+        self.current().status_msg = match last_err {
+            Some(err) => err,
+            None => format!("Trashed {} item(s)", moved),
+        };
+    }
+
+    pub fn paste_selection(&mut self, is_move: bool) {
+        if self.selection.is_empty() {
+            self.current().status_msg = "Selection is empty".to_string();
+            return;
+        }
+
+        let dest_dir = self.tabs[self.active_tab].current_dir.clone();
+        let mut success_count = 0;
+        let mut error_msg = None;
+
+        for src in self.selection.iter() {
+            let Some(file_name) = src.file_name() else { continue };
+            let dest = dest_dir.join(file_name);
+
+            if src == &dest {
+                continue;
+            }
+
+            let res = if is_move {
+                fs::rename(src, &dest).or_else(|_| {
+                    fs_ops::copy_recursive(src, &dest)?;
+                    fs_ops::remove_recursive(src)
+                })
+            } else {
+                fs_ops::copy_recursive(src, &dest)
+            };
+
+            match res {
+                Ok(_) => success_count += 1,
+                Err(e) => error_msg = Some(format!("Failed {}: {}", file_name.to_string_lossy(), e)),
+            }
+        }
+
+        if is_move && error_msg.is_none() {
+            self.selection.clear();
+        }
+
+        self.refresh_all_tabs();
+
+        let action = if is_move { "Moved" } else { "Copied" };
+        self.current().status_msg = match error_msg {
+            Some(err) => err,
+            None => format!("{} {} item(s)", action, success_count),
+        };
+    }
+
+    pub fn open_plugin_menu(&mut self) {
+        self.plugins = plugin::load_plugins();
+        self.mode = InputMode::PluginSelect;
+    }
+
+    pub fn run_plugin(&mut self, plugin_path: &Path, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {
+        let current_dir = self.tabs[self.active_tab].current_dir.clone();
+        let hovered_name = self.tabs[self.active_tab]
+            .entries
+            .get(self.tabs[self.active_tab].cursor)
+            .map(|i| i.name.clone());
+
+        let result = plugin::execute_plugin(
+            plugin_path,
+            &current_dir,
+            hovered_name.as_deref(),
+            &self.selection,
+            out,
+        );
+
+        match result {
+            Ok(Some(new_dir)) => {
+                let tab = self.current();
+                tab.current_dir = new_dir;
+                tab.filter_query.clear();
+                tab.cursor = 0;
+                tab.scroll_offset = 0;
+                tab.refresh();
+            }
+            Ok(None) => self.refresh_all_tabs(),
+            Err(e) => {
+                self.current().status_msg = format!("Plugin error: {}", e);
+            }
+        }
+        Ok(())
+    }
+}
+
+--- FILE: src/fs_ops.rs ---
+use std::{
+    cmp::Ordering,
+    env, fs, io,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+#[derive(Clone)]
+pub struct FileItem {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_dir: bool,
+    pub is_symlink: bool,
+}
+
+pub fn read_directory(dir: &Path, show_hidden: bool) -> io::Result<Vec<FileItem>> {
+    let read_dir = fs::read_dir(dir)?;
+    let mut items = Vec::new();
+
+    for entry in read_dir.flatten() {
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        if !show_hidden && file_name.starts_with('.') {
+            continue;
+        }
+
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path);
+        let (is_dir, is_symlink) = match metadata {
+            Ok(m) => {
+                let sym = m.file_type().is_symlink();
+                let dir = if sym {
+                    fs::metadata(&path).map(|target| target.is_dir()).unwrap_or(false)
+                } else {
+                    m.is_dir()
+                };
+                (dir, sym)
+            }
+            Err(_) => (false, false),
+        };
+
+        items.push(FileItem {
+            name: file_name,
+            path,
+            is_dir,
+            is_symlink,
+        });
+    }
+
+    items.sort_by(|a, b| match (a.is_dir, b.is_dir) {
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+    });
+
+    Ok(items)
+}
+
+pub fn copy_recursive(src: &Path, dest: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(src)?;
+    if meta.is_dir() {
+        fs::create_dir_all(dest)?;
+        for entry in fs::read_dir(src)? {
+            let entry = entry?;
+            copy_recursive(&entry.path(), &dest.join(entry.file_name()))?;
+        }
+    } else {
+        fs::copy(src, dest)?;
+    }
+    Ok(())
+}
+
+pub fn remove_recursive(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
+pub fn move_to_trash(src: &Path) -> io::Result<()> {
+    let home = env::var("HOME")
+        .map_err(|_| io::Error::new(io::ErrorKind::NotFound, "HOME not set"))?;
+    let home_path = PathBuf::from(home);
+
+    let trash_dir = if cfg!(target_os = "macos") {
+        home_path.join(".Trash")
+    } else {
+        let xdg_data = env::var("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| home_path.join(".local/share"));
+        xdg_data.join("Trash/files")
+    };
+
+    fs::create_dir_all(&trash_dir)?;
+
+    let file_name = src
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Invalid file name"))?;
+    let mut dest = trash_dir.join(file_name);
+
+    if dest.exists() {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let new_name = format!("{}_{}", file_name.to_string_lossy(), ts);
+        dest = trash_dir.join(new_name);
+    }
+
+    fs::rename(src, &dest).or_else(|_| {
+        copy_recursive(src, &dest)?;
+        remove_recursive(src)
+    })
+}
+
+--- FILE: src/main.rs ---
+mod app;
+mod fs_ops;
+mod plugin;
+mod ui;
+
+use app::{App, InputMode, MAX_TABS};
+use crossterm::{
+    cursor::{Hide, Show},
+    event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
+    execute,
+    terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use std::{
+    env, fs,
+    io::{self, BufWriter, Write},
+    path::PathBuf,
+};
+
+/// RAII Guard ensuring the terminal always returns to normal mode on exit or panic.
+struct TerminalGuard;
+
+impl TerminalGuard {
+    fn new() -> io::Result<Self> {
+        terminal::enable_raw_mode()?;
+        let mut stdout = io::stdout();
+        execute!(stdout, EnterAlternateScreen, Hide)?;
+        Ok(Self)
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let mut stdout = io::stdout();
+        let _ = execute!(stdout, Show, LeaveAlternateScreen);
+        let _ = terminal::disable_raw_mode();
+    }
+}
+
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let mut stdout = io::stdout();
+        let _ = execute!(stdout, Show, LeaveAlternateScreen);
+        let _ = terminal::disable_raw_mode();
+        default_hook(info);
+    }));
+}
+
+fn write_lastd(dir: &PathBuf) {
+    let lastd_path = env::var_os("DIRKEY_LASTD")
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/dirkey/.lastd"))
+        });
+
+    if let Some(path) = lastd_path {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let content = format!("cd '{}'\n", dir.to_string_lossy().replace('\'', "'\\''"));
+        let _ = fs::write(path, content);
+    }
+}
+
+fn main() -> io::Result<()> {
+    install_panic_hook();
+
+    let start_dir = env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(|| env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("/"));
+
+    let _guard = TerminalGuard::new()?;
+    let mut out = BufWriter::new(io::stdout());
+    let mut app = App::new(start_dir);
+
+    loop {
+        ui::render(&mut app, &mut out)?;
+        out.flush()?;
+
+        match event::read()? {
+            Event::Key(key) => {
+                if handle_key(&mut app, key, &mut out)? {
+                    break;
+                }
+            }
+            Event::Resize(_, _) => {}
+            _ => {}
+        }
+    }
+
+    Ok(())
+}
+
+fn handle_key(app: &mut App, key: KeyEvent, out: &mut BufWriter<io::Stdout>) -> io::Result<bool> {
+    match app.mode {
+        InputMode::Normal => handle_normal(app, key, out),
+        InputMode::Filter => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.mode = InputMode::Normal;
+                    app.current().filter_query.clear();
+                    app.current().apply_filter();
+                }
+                KeyCode::Enter => {
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Backspace => {
+                    app.current().filter_query.pop();
+                    app.current().apply_filter();
+                }
+                KeyCode::Char(c) => {
+                    app.current().filter_query.push(c);
+                    app.current().apply_filter();
+                }
+                _ => {}
+            }
+            Ok(false)
+        }
+        InputMode::NewItem => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.input_buffer.clear();
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Enter => app.create_new_item(),
+                KeyCode::Backspace => {
+                    app.input_buffer.pop();
+                }
+                KeyCode::Char(c) => app.input_buffer.push(c),
+                _ => {}
+            }
+            Ok(false)
+        }
+        InputMode::Rename => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.input_buffer.clear();
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Enter => app.rename_current_item(),
+                KeyCode::Backspace => {
+                    app.input_buffer.pop();
+                }
+                KeyCode::Char(c) => app.input_buffer.push(c),
+                _ => {}
+            }
+            Ok(false)
+        }
+        InputMode::ConfirmTrash => {
+            match key.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => app.trash_targets(),
+                _ => {
+                    app.mode = InputMode::Normal;
+                    app.current().status_msg = "Trash cancelled".to_string();
+                }
+            }
+            Ok(false)
+        }
+        InputMode::PluginSelect => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Char(c @ '1'..='9') => {
+                    let idx = (c as usize) - ('1' as usize);
+                    if let Some((_, path)) = app.plugins.get(idx).cloned() {
+                        app.mode = InputMode::Normal;
+                        app.run_plugin(&path, out)?;
+                    } else {
+                        app.mode = InputMode::Normal;
+                    }
+                }
+                _ => {}
+            }
+            Ok(false)
+        }
+    }
+}
+
+fn handle_normal(
+    app: &mut App,
+    key: KeyEvent,
+    out: &mut BufWriter<io::Stdout>,
+) -> io::Result<bool> {
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        match key.code {
+            KeyCode::Char('g') => {
+                let dir = app.tabs[app.active_tab].current_dir.clone();
+                write_lastd(&dir);
+                return Ok(true);
+            }
+            KeyCode::Char('a') => {
+                app.selection.clear();
+                app.current().status_msg = "Selection cleared".to_string();
+                return Ok(false);
+            }
+            KeyCode::Char('d') => {
+                let tab = app.current();
+                let len = tab.entries.len();
+                if len > 0 {
+                    tab.cursor = (tab.cursor + 10).min(len - 1);
+                }
+                return Ok(false);
+            }
+            KeyCode::Char('u') => {
+                let tab = app.current();
+                tab.cursor = tab.cursor.saturating_sub(10);
+                return Ok(false);
+            }
+            _ => {}
+        }
+    }
+
+    match key.code {
+        KeyCode::Char('q') => return Ok(true),
+        KeyCode::Char('Q') => {
+            let dir = app.tabs[app.active_tab].current_dir.clone();
+            write_lastd(&dir);
+            return Ok(true);
+        }
+        KeyCode::Char(c @ '1'..='8') => {
+            let idx = (c as usize) - ('1' as usize);
+            if idx < MAX_TABS {
+                app.active_tab = idx;
+            }
+        }
+        KeyCode::Char('j') | KeyCode::Down => app.current().move_down(),
+        KeyCode::Char('k') | KeyCode::Up => app.current().move_up(),
+        KeyCode::Char('h') | KeyCode::Left => app.current().go_parent(),
+        KeyCode::Char('l') | KeyCode::Right | KeyCode::Enter => app.enter_or_open(out)?,
+        KeyCode::Char('e') => {
+            if let Some(item) = app.tabs[app.active_tab]
+                .entries
+                .get(app.tabs[app.active_tab].cursor)
+                .cloned()
+            {
+                if !item.is_dir {
+                    plugin::open_in_editor(out, &item.path)?;
+                    app.current().refresh();
+                }
+            }
+        }
+        KeyCode::Char('g') | KeyCode::Home => {
+            app.current().cursor = 0;
+        }
+        KeyCode::Char('G') | KeyCode::End => {
+            let len = app.current().entries.len();
+            if len > 0 {
+                app.current().cursor = len - 1;
+            }
+        }
+        KeyCode::Char('~') => {
+            if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+                let tab = app.current();
+                tab.prev_dir = Some(tab.current_dir.clone());
+                tab.current_dir = home;
+                tab.filter_query.clear();
+                tab.cursor = 0;
+                tab.scroll_offset = 0;
+                tab.refresh();
+            }
+        }
+        KeyCode::Char('-') => {
+            let tab = app.current();
+            if let Some(prev) = tab.prev_dir.take() {
+                tab.prev_dir = Some(tab.current_dir.clone());
+                tab.current_dir = prev;
+                tab.filter_query.clear();
+                tab.cursor = 0;
+                tab.scroll_offset = 0;
+                tab.refresh();
+            }
+        }
+        KeyCode::Char('o') => {
+            if let Some(item) = app.tabs[app.active_tab]
+                .entries
+                .get(app.tabs[app.active_tab].cursor)
+                .cloned()
+            {
+                let opener = if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                };
+                if let Err(e) = std::process::Command::new(opener)
+                    .arg(&item.path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                {
+                    app.current().status_msg = format!("Open failed: {}", e);
+                }
+            }
+        }
+        KeyCode::Char('!') => {
+            let dir = app.tabs[app.active_tab].current_dir.clone();
+            let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+            let _ = execute!(out, Show, LeaveAlternateScreen);
+            let _ = terminal::disable_raw_mode();
+            let _ = std::process::Command::new(&shell).current_dir(&dir).status();
+            let _ = terminal::enable_raw_mode();
+            let _ = execute!(out, EnterAlternateScreen, Hide);
+            app.current().refresh();
+        }
+        KeyCode::Char('.') => {
+            let tab = app.current();
+            tab.show_hidden = !tab.show_hidden;
+            tab.refresh();
+        }
+        KeyCode::Char('/') => {
+            app.mode = InputMode::Filter;
+        }
+        KeyCode::Char(' ') => app.toggle_select(),
+        KeyCode::Char('a') => {
+            let paths: Vec<PathBuf> = app.tabs[app.active_tab]
+                .entries
+                .iter()
+                .map(|e| e.path.clone())
+                .collect();
+            for p in paths {
+                app.selection.insert(p);
+            }
+            app.current().status_msg = format!("Selected {} item(s)", app.selection.len());
+        }
+        KeyCode::Char('A') => {
+            let paths: Vec<PathBuf> = app.tabs[app.active_tab]
+                .entries
+                .iter()
+                .map(|e| e.path.clone())
+                .collect();
+            for p in paths {
+                if !app.selection.remove(&p) {
+                    app.selection.insert(p);
+                }
+            }
+            app.current().status_msg = format!("Selected {} item(s)", app.selection.len());
+        }
+        KeyCode::Char('n') => {
+            app.input_buffer.clear();
+            app.mode = InputMode::NewItem;
+        }
+        KeyCode::Char('r') => {
+            if let Some(item) = app.tabs[app.active_tab]
+                .entries
+                .get(app.tabs[app.active_tab].cursor)
+                .cloned()
+            {
+                app.input_buffer = item.name;
+                app.mode = InputMode::Rename;
+            }
+        }
+        KeyCode::Char('x') => {
+            if !app.selection.is_empty() || !app.tabs[app.active_tab].entries.is_empty() {
+                app.mode = InputMode::ConfirmTrash;
+            }
+        }
+        KeyCode::Char('p') => app.paste_selection(false),
+        KeyCode::Char('v') => app.paste_selection(true),
+        KeyCode::Char(';') => {
+            app.plugins = plugin::load_plugins();
+            if app.plugins.is_empty() {
+                app.current().status_msg =
+                    "No plugins found in ~/.config/dirkey/plugins".to_string();
+            } else {
+                app.mode = InputMode::PluginSelect;
+            }
+        }
+        _ => {}
+    }
+
+    Ok(false)
+}
+
+--- FILE: src/plugin.rs ---
+use crossterm::{
+    cursor::{Hide, Show},
+    execute,
+    terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use std::{
+    collections::HashSet,
+    env, fs,
+    io::{self, BufWriter},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+pub fn get_plugin_dir() -> PathBuf {
+    if let Ok(xdg) = env::var("XDG_CONFIG_HOME") {
+        PathBuf::from(xdg).join("dirkey").join("plugins")
+    } else if let Ok(home) = env::var("HOME") {
+        PathBuf::from(home).join(".config").join("dirkey").join("plugins")
+    } else {
+        PathBuf::from("/tmp/dirkey/plugins")
+    }
+}
+
+pub fn load_plugins() -> Vec<(String, PathBuf)> {
+    let mut plugins = Vec::new();
+    let plugin_dir = get_plugin_dir();
+    let _ = fs::create_dir_all(&plugin_dir);
+
+    if let Ok(entries) = fs::read_dir(&plugin_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                let is_exec = fs::metadata(&path)
+                    .map(|m| m.permissions().mode() & 0o111 != 0)
+                    .unwrap_or(false);
+                if is_exec {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    plugins.push((name, path));
+                }
+            }
+        }
+    }
+    plugins.sort_by(|a, b| a.0.cmp(&b.0));
+    plugins
+}
+
+pub fn open_in_editor(out: &mut BufWriter<io::Stdout>, file_path: &Path) -> io::Result<()> {
+    let editor = env::var("EDITOR").unwrap_or_else(|_| "vi".to_string());
+
+    execute!(out, Show, LeaveAlternateScreen)?;
+    terminal::disable_raw_mode()?;
+
+    let status = Command::new(&editor).arg(file_path).status();
+
+    terminal::enable_raw_mode()?;
+    execute!(out, EnterAlternateScreen, Hide)?;
+
+    if let Err(e) = status {
+        eprintln!("Failed to launch {}: {}", editor, e);
+    }
+    Ok(())
+}
+
+/// Thực thi plugin chuẩn nnn, trả về Some(PathBuf) nếu plugin yêu cầu đổi thư mục (`0c<path>`)
+pub fn execute_plugin(
+    plugin_path: &Path,
+    current_dir: &Path,
+    hovered_name: Option<&str>,
+    selection: &HashSet<PathBuf>,
+    out: &mut BufWriter<io::Stdout>,
+) -> io::Result<Option<PathBuf>> {
+    let pid = std::process::id();
+    let tmp_dir = env::temp_dir();
+    let pipe_file = tmp_dir.join(format!("dirkey-pipe-{}", pid));
+    let sel_file = tmp_dir.join(format!("dirkey-sel-{}", pid));
+
+    let _ = fs::remove_file(&pipe_file);
+
+    let mut sel_bytes = Vec::new();
+    for p in selection {
+        sel_bytes.extend_from_slice(p.to_string_lossy().as_bytes());
+        sel_bytes.push(0);
+    }
+    let _ = fs::write(&sel_file, &sel_bytes);
+
+    execute!(out, Show, LeaveAlternateScreen)?;
+    terminal::disable_raw_mode()?;
+
+    let mut cmd = Command::new(plugin_path);
+    cmd.current_dir(current_dir)
+        .env("NNN_PIPE", &pipe_file)
+        .env("DIRKEY_PIPE", &pipe_file)
+        .env("NNN_SEL", &sel_file)
+        .env("DIRKEY_SEL", &sel_file);
+
+    if let Some(name) = hovered_name {
+        if !name.is_empty() {
+            cmd.arg(name);
+        }
+    }
+
+    let status = cmd.status();
+
+    terminal::enable_raw_mode()?;
+    execute!(out, EnterAlternateScreen, Hide)?;
+
+    let mut target_dir = None;
+    if let Ok(pipe_data) = fs::read_to_string(&pipe_file) {
+        if let Some(new_path_str) = pipe_data.trim().strip_prefix("0c") {
+            let new_path = PathBuf::from(new_path_str);
+            if new_path.is_dir() {
+                target_dir = Some(new_path);
+            }
+        }
+    }
+
+    let _ = fs::remove_file(&pipe_file);
+    let _ = fs::remove_file(&sel_file);
+
+    status?;
+    Ok(target_dir)
+}
+
+--- FILE: src/ui.rs ---
+use crate::app::{App, InputMode, MAX_TABS};
+use crossterm::{
+    cursor::MoveTo,
+    queue,
+    style::{Attribute, Color, ResetColor, SetAttribute, SetForegroundColor},
+    terminal::{self, Clear, ClearType},
+};
+use std::io::{self, BufWriter, Write};
+
+pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {
+    let (cols, rows) = terminal::size()?;
+    let cols = cols as usize;
+    let rows = rows as usize;
+
+    if rows < 3 {
+        return Ok(());
+    }
+
+    let list_height = rows - 2;
+    let active_idx = app.active_tab;
+    let dir_display = app.tabs[active_idx].current_dir.to_string_lossy().into_owned();
+
+    queue!(out, MoveTo(0, 0), Clear(ClearType::CurrentLine))?;
+
+    // 1. Thanh Tabs [1..8] + Đường dẫn hiện tại
+    for i in 0..MAX_TABS {
+        if i == active_idx {
+            queue!(
+                out,
+                SetAttribute(Attribute::Reverse),
+                SetForegroundColor(Color::Cyan)
+            )?;
+            write!(out, " {} ", i + 1)?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        } else {
+            queue!(out, SetForegroundColor(Color::DarkGrey))?;
+            write!(out, " {} ", i + 1)?;
+            queue!(out, ResetColor)?;
+        }
+    }
+    write!(out, " ")?;
+    queue!(out, SetAttribute(Attribute::Bold))?;
+    let max_path_len = cols.saturating_sub(MAX_TABS * 3 + 2);
+    let truncated_path: String = dir_display.chars().take(max_path_len).collect();
+    write!(out, "{}", truncated_path)?;
+    queue!(out, SetAttribute(Attribute::Reset))?;
+
+    // 2. Danh sách file hoặc Menu Plugin
+    let tab = &mut app.tabs[active_idx];
+    tab.adjust_scroll(list_height);
+
+    for row in 0..list_height {
+        let y = (row + 1) as u16;
+        queue!(out, MoveTo(0, y), Clear(ClearType::CurrentLine))?;
+
+        if app.mode == InputMode::PluginSelect {
+            if row == 0 {
+                queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+                write!(out, "  Plugins (~/.config/dirkey/plugins) - Press key or Esc:")?;
+                queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+            } else if let Some((name, _)) = app.plugins.get(row - 1) {
+                if row <= 9 {
+                    write!(out, "  [{}] {}", row, name)?;
+                }
+            } else if row == 1 && app.plugins.is_empty() {
+                queue!(out, SetForegroundColor(Color::DarkGrey))?;
+                write!(out, "  (No executable plugins found in ~/.config/dirkey/plugins)")?;
+                queue!(out, ResetColor)?;
+            }
+            continue;
+        }
+
+        let entry_idx = tab.scroll_offset + row;
+        if let Some(item) = tab.entries.get(entry_idx) {
+            let is_hovered = entry_idx == tab.cursor;
+            let is_marked = app.selection.contains(&item.path);
+
+            if is_hovered {
+                queue!(out, SetAttribute(Attribute::Reverse))?;
+            }
+
+            if is_marked {
+                queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
+            } else if item.is_dir {
+                queue!(out, SetForegroundColor(Color::Blue), SetAttribute(Attribute::Bold))?;
+            } else if item.is_symlink {
+                queue!(out, SetForegroundColor(Color::Cyan))?;
+            }
+
+            let mark = if is_marked { "+" } else { " " };
+            let cursor_char = if is_hovered { ">" } else { " " };
+            let suffix = if item.is_dir { "/" } else if item.is_symlink { "@" } else { "" };
+
+            let display_line = format!("{}{} {}{}", cursor_char, mark, item.name, suffix);
+            let clipped: String = display_line.chars().take(cols).collect();
+
+            write!(out, "{}", clipped)?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+    }
+
+    // 3. Thanh trạng thái hoặc Prompt nhập liệu
+    let status_y = (rows - 1) as u16;
+    queue!(out, MoveTo(0, status_y), Clear(ClearType::CurrentLine))?;
+
+    match app.mode {
+        InputMode::Filter => {
+            queue!(out, SetForegroundColor(Color::Green), SetAttribute(Attribute::Bold))?;
+            let line = format!("/{}", tab.filter_query);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::NewItem => {
+            queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+            let line = format!("New (end with / for dir): {}", app.input_buffer);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::Rename => {
+            queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
+            let line = format!("Rename to: {}", app.input_buffer);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::ConfirmTrash => {
+            queue!(out, SetForegroundColor(Color::Red), SetAttribute(Attribute::Bold))?;
+            let count = if app.selection.is_empty() { 1 } else { app.selection.len() };
+            let line = format!("Move {} item(s) to Trash? [y/N]", count);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::PluginSelect => {
+            queue!(out, SetForegroundColor(Color::DarkGrey))?;
+            write!(out, "Press 1-9 to run plugin | Esc to cancel")?;
+            queue!(out, ResetColor)?;
+        }
+        InputMode::Normal => {
+            queue!(out, SetForegroundColor(Color::DarkGrey))?;
+            let counter = if tab.entries.is_empty() {
+                "0/0".to_string()
+            } else {
+                format!("{}/{}", tab.cursor + 1, tab.entries.len())
+            };
+            let sel_info = if app.selection.is_empty() {
+                String::new()
+            } else {
+                format!(" [{} sel]", app.selection.len())
+            };
+            let filter_info = if tab.filter_query.is_empty() {
+                String::new()
+            } else {
+                format!(" [/{}]", tab.filter_query)
+            };
+
+            let footer = format!(
+                "[{}{}{}] {} | n:new ^r:ren ^x:del ;:plug q:quit",
+                counter, sel_info, filter_info, tab.status_msg
+            );
+            let clipped_footer: String = footer.chars().take(cols).collect();
+            write!(out, "{}", clipped_footer)?;
+            queue!(out, ResetColor)?;
+        }
+    }
+
+    out.flush()
+}
+

@@ -1,0 +1,179 @@
+use crate::app::{App, InputMode, MAX_TABS};
+use crossterm::{
+    cursor::MoveTo,
+    queue,
+    style::{Attribute, Color, ResetColor, SetAttribute, SetForegroundColor},
+    terminal::{self, Clear, ClearType},
+};
+use std::io::{self, BufWriter, Write};
+
+pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {
+    let (cols, rows) = terminal::size()?;
+    let cols = cols as usize;
+    let rows = rows as usize;
+
+    if rows < 3 {
+        return Ok(());
+    }
+
+    let list_height = rows - 2;
+    let active_idx = app.active_tab;
+    let dir_display = app.tabs[active_idx].current_dir.to_string_lossy().into_owned();
+
+    queue!(out, MoveTo(0, 0), Clear(ClearType::CurrentLine))?;
+
+    // 1. Thanh Tabs [1..8] + Đường dẫn hiện tại
+    for i in 0..MAX_TABS {
+        if i == active_idx {
+            queue!(
+                out,
+                SetAttribute(Attribute::Reverse),
+                SetForegroundColor(Color::Cyan)
+            )?;
+            write!(out, " {} ", i + 1)?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        } else {
+            queue!(out, SetForegroundColor(Color::DarkGrey))?;
+            write!(out, " {} ", i + 1)?;
+            queue!(out, ResetColor)?;
+        }
+    }
+    write!(out, " ")?;
+    queue!(out, SetAttribute(Attribute::Bold))?;
+    let max_path_len = cols.saturating_sub(MAX_TABS * 3 + 2);
+    let truncated_path: String = dir_display.chars().take(max_path_len).collect();
+    write!(out, "{}", truncated_path)?;
+    queue!(out, SetAttribute(Attribute::Reset))?;
+
+    // 2. Danh sách file hoặc Menu Plugin
+    let tab = &mut app.tabs[active_idx];
+    tab.adjust_scroll(list_height);
+
+    for row in 0..list_height {
+        let y = (row + 1) as u16;
+        queue!(out, MoveTo(0, y), Clear(ClearType::CurrentLine))?;
+
+        if app.mode == InputMode::PluginSelect {
+            if row == 0 {
+                queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+                write!(out, "  Plugins (~/.config/dirkey/plugins) - Press key or Esc:")?;
+                queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+            } else if let Some((name, _)) = app.plugins.get(row - 1) {
+                if row <= 9 {
+                    write!(out, "  [{}] {}", row, name)?;
+                }
+            } else if row == 1 && app.plugins.is_empty() {
+                queue!(out, SetForegroundColor(Color::DarkGrey))?;
+                write!(out, "  (No executable plugins found in ~/.config/dirkey/plugins)")?;
+                queue!(out, ResetColor)?;
+            }
+            continue;
+        }
+
+        let entry_idx = tab.scroll_offset + row;
+        if let Some(item) = tab.entries.get(entry_idx) {
+            let is_hovered = entry_idx == tab.cursor;
+            let is_marked = app.selection.contains(&item.path);
+
+            if is_hovered {
+                queue!(out, SetAttribute(Attribute::Reverse))?;
+            }
+
+            if is_marked {
+                queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
+            } else if item.is_dir {
+                queue!(out, SetForegroundColor(Color::Blue), SetAttribute(Attribute::Bold))?;
+            } else if item.is_symlink {
+                queue!(out, SetForegroundColor(Color::Cyan))?;
+            }
+
+            let mark = if is_marked { "+" } else { " " };
+            let cursor_char = if is_hovered { ">" } else { " " };
+            let suffix = if item.is_dir { "/" } else if item.is_symlink { "@" } else { "" };
+
+            let display_line = if tab.detail_mode {
+                let sz = if item.is_dir {
+                    "  <DIR>".to_string()
+                } else {
+                    format!("{:>7}", crate::fs_ops::format_size(item.size))
+                };
+                let name_part = format!("{}{} {}{}", cursor_char, mark, item.name, suffix);
+                let avail = cols.saturating_sub(sz.len() + 1);
+                let clipped_name: String = name_part.chars().take(avail).collect();
+                let pad = avail.saturating_sub(clipped_name.chars().count());
+                format!("{}{} {}", clipped_name, " ".repeat(pad), sz)
+            } else {
+                format!("{}{} {}{}", cursor_char, mark, item.name, suffix)
+            };
+            let clipped: String = display_line.chars().take(cols).collect();
+
+            write!(out, "{}", clipped)?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+    }
+
+    // 3. Thanh trạng thái hoặc Prompt nhập liệu
+    let status_y = (rows - 1) as u16;
+    queue!(out, MoveTo(0, status_y), Clear(ClearType::CurrentLine))?;
+
+    match app.mode {
+        InputMode::Filter => {
+            queue!(out, SetForegroundColor(Color::Green), SetAttribute(Attribute::Bold))?;
+            let line = format!("/{}", tab.filter_query);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::NewItem => {
+            queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
+            let line = format!("New (end with / for dir): {}", app.input_buffer);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::Rename => {
+            queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
+            let line = format!("Rename to: {}", app.input_buffer);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::ConfirmTrash => {
+            queue!(out, SetForegroundColor(Color::Red), SetAttribute(Attribute::Bold))?;
+            let count = if app.selection.is_empty() { 1 } else { app.selection.len() };
+            let line = format!("Move {} item(s) to Trash? [y/N]", count);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
+        InputMode::PluginSelect => {
+            queue!(out, SetForegroundColor(Color::DarkGrey))?;
+            write!(out, "Press 1-9 to run plugin | Esc to cancel")?;
+            queue!(out, ResetColor)?;
+        }
+        InputMode::Normal => {
+            queue!(out, SetForegroundColor(Color::DarkGrey))?;
+            let counter = if tab.entries.is_empty() {
+                "0/0".to_string()
+            } else {
+                format!("{}/{}", tab.cursor + 1, tab.entries.len())
+            };
+            let sel_info = if app.selection.is_empty() {
+                String::new()
+            } else {
+                format!(" [{} sel]", app.selection.len())
+            };
+            let filter_info = if tab.filter_query.is_empty() {
+                String::new()
+            } else {
+                format!(" [/{}]", tab.filter_query)
+            };
+
+            let footer = format!(
+                "[{}{}{}] {} | n:new ^r:ren ^x:del ;:plug q:quit",
+                counter, sel_info, filter_info, tab.status_msg
+            );
+            let clipped_footer: String = footer.chars().take(cols).collect();
+            write!(out, "{}", clipped_footer)?;
+            queue!(out, ResetColor)?;
+        }
+    }
+
+    out.flush()
+}

@@ -1,0 +1,436 @@
+mod app;
+mod fs_ops;
+mod plugin;
+mod ui;
+
+use app::{App, InputMode, MAX_TABS};
+use crossterm::{
+    cursor::{Hide, Show},
+    event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
+    execute,
+    terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use std::{
+    env, fs,
+    io::{self, BufWriter, Write},
+    path::PathBuf,
+};
+
+/// RAII Guard ensuring the terminal always returns to normal mode on exit or panic.
+struct TerminalGuard;
+
+impl TerminalGuard {
+    fn new() -> io::Result<Self> {
+        terminal::enable_raw_mode()?;
+        let mut stdout = io::stdout();
+        execute!(stdout, EnterAlternateScreen, Hide)?;
+        Ok(Self)
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let mut stdout = io::stdout();
+        let _ = execute!(stdout, Show, LeaveAlternateScreen);
+        let _ = terminal::disable_raw_mode();
+    }
+}
+
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let mut stdout = io::stdout();
+        let _ = execute!(stdout, Show, LeaveAlternateScreen);
+        let _ = terminal::disable_raw_mode();
+        default_hook(info);
+    }));
+}
+
+fn write_lastd(dir: &PathBuf) {
+    let lastd_path = env::var_os("DIRKEY_LASTD")
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/dirkey/.lastd"))
+        });
+
+    if let Some(path) = lastd_path {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let content = format!("cd '{}'\n", dir.to_string_lossy().replace('\'', "'\\''"));
+        let _ = fs::write(path, content);
+    }
+}
+
+fn main() -> io::Result<()> {
+    install_panic_hook();
+
+    let start_dir = env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(|| env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("/"));
+
+    let _guard = TerminalGuard::new()?;
+    let mut out = BufWriter::new(io::stdout());
+    let mut app = App::new(start_dir);
+
+    loop {
+        ui::render(&mut app, &mut out)?;
+        out.flush()?;
+
+        match event::read()? {
+            Event::Key(key) => {
+                if handle_key(&mut app, key, &mut out)? {
+                    break;
+                }
+            }
+            Event::Resize(_, _) => {}
+            _ => {}
+        }
+    }
+
+    Ok(())
+}
+
+fn handle_key(app: &mut App, key: KeyEvent, out: &mut BufWriter<io::Stdout>) -> io::Result<bool> {
+    match app.mode {
+        InputMode::Normal => handle_normal(app, key, out),
+        InputMode::Filter => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.mode = InputMode::Normal;
+                    app.current().filter_query.clear();
+                    app.current().apply_filter();
+                }
+                KeyCode::Enter => {
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Backspace => {
+                    app.current().filter_query.pop();
+                    app.current().apply_filter();
+                }
+                KeyCode::Char(c) => {
+                    app.current().filter_query.push(c);
+                    app.current().apply_filter();
+                }
+                _ => {}
+            }
+            Ok(false)
+        }
+        InputMode::NewItem => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.input_buffer.clear();
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Enter => app.create_new_item(),
+                KeyCode::Backspace => {
+                    app.input_buffer.pop();
+                }
+                KeyCode::Char(c) => app.input_buffer.push(c),
+                _ => {}
+            }
+            Ok(false)
+        }
+        InputMode::Rename => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.input_buffer.clear();
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Enter => app.rename_current_item(),
+                KeyCode::Backspace => {
+                    app.input_buffer.pop();
+                }
+                KeyCode::Char(c) => app.input_buffer.push(c),
+                _ => {}
+            }
+            Ok(false)
+        }
+        InputMode::ConfirmTrash => {
+            match key.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => app.trash_targets(),
+                _ => {
+                    app.mode = InputMode::Normal;
+                    app.current().status_msg = "Trash cancelled".to_string();
+                }
+            }
+            Ok(false)
+        }
+        InputMode::PluginSelect => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Char(c @ '1'..='9') => {
+                    let idx = (c as usize) - ('1' as usize);
+                    if let Some((_, path)) = app.plugins.get(idx).cloned() {
+                        app.mode = InputMode::Normal;
+                        app.run_plugin(&path, out)?;
+                    } else {
+                        app.mode = InputMode::Normal;
+                    }
+                }
+                _ => {}
+            }
+            Ok(false)
+        }
+    }
+}
+
+fn handle_normal(
+    app: &mut App,
+    key: KeyEvent,
+    out: &mut BufWriter<io::Stdout>,
+) -> io::Result<bool> {
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        match key.code {
+            KeyCode::Char('g') => {
+                let dir = app.tabs[app.active_tab].current_dir.clone();
+                write_lastd(&dir);
+                return Ok(true);
+            }
+            KeyCode::Char('a') => {
+                app.selection.clear();
+                app.current().status_msg = "Selection cleared".to_string();
+                return Ok(false);
+            }
+            KeyCode::Char('d') => {
+                let tab = app.current();
+                let len = tab.entries.len();
+                if len > 0 {
+                    tab.cursor = (tab.cursor + 10).min(len - 1);
+                }
+                return Ok(false);
+            }
+            KeyCode::Char('u') => {
+                let tab = app.current();
+                tab.cursor = tab.cursor.saturating_sub(10);
+                return Ok(false);
+            }
+            _ => {}
+        }
+    }
+
+    match key.code {
+        KeyCode::Char('q') => return Ok(true),
+        KeyCode::Char('Q') => {
+            let dir = app.tabs[app.active_tab].current_dir.clone();
+            write_lastd(&dir);
+            return Ok(true);
+        }
+        KeyCode::Char(c @ '1'..='8') => {
+            let idx = (c as usize) - ('1' as usize);
+            if idx < MAX_TABS {
+                app.active_tab = idx;
+            }
+        }
+        KeyCode::Tab => {
+            app.active_tab = (app.active_tab + 1) % MAX_TABS;
+        }
+        KeyCode::BackTab => {
+            app.active_tab = (app.active_tab + MAX_TABS - 1) % MAX_TABS;
+        }
+        KeyCode::Char('d') => {
+            let tab = app.current();
+            tab.detail_mode = !tab.detail_mode;
+        }
+        KeyCode::Char('t') => {
+            let tab = app.current();
+            tab.sort_mode = tab.sort_mode.next();
+            let label = tab.sort_mode.label();
+            tab.refresh();
+            tab.status_msg = format!("Sort: {}", label);
+        }
+        KeyCode::Char('y') => {
+            let paths: Vec<String> = if !app.selection.is_empty() {
+                app.selection
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect()
+            } else if let Some(item) = app.tabs[app.active_tab]
+                .entries
+                .get(app.tabs[app.active_tab].cursor)
+            {
+                vec![item.path.to_string_lossy().into_owned()]
+            } else {
+                Vec::new()
+            };
+            if !paths.is_empty() {
+                let text = paths.join("\n");
+                let copied = ["wl-copy", "xclip -selection clipboard", "xsel -b", "pbcopy"]
+                    .iter()
+                    .any(|cmd| {
+                        let mut parts = cmd.split_whitespace();
+                        if let Some(bin) = parts.next() {
+                            if let Ok(mut child) = std::process::Command::new(bin)
+                                .args(parts)
+                                .stdin(std::process::Stdio::piped())
+                                .stdout(std::process::Stdio::null())
+                                .stderr(std::process::Stdio::null())
+                                .spawn()
+                            {
+                                if let Some(mut stdin) = child.stdin.take() {
+                                    let _ = stdin.write_all(text.as_bytes());
+                                }
+                                return child.wait().map(|s| s.success()).unwrap_or(false);
+                            }
+                        }
+                        false
+                    });
+                app.current().status_msg = if copied {
+                    format!("Yanked {} path(s)", paths.len())
+                } else {
+                    "Clipboard tool not found (wl-copy/xclip/xsel/pbcopy)".to_string()
+                };
+            }
+        }
+        KeyCode::Char('j') | KeyCode::Down => app.current().move_down(),
+        KeyCode::Char('k') | KeyCode::Up => app.current().move_up(),
+        KeyCode::Char('h') | KeyCode::Left => app.current().go_parent(),
+        KeyCode::Char('l') | KeyCode::Right | KeyCode::Enter => app.enter_or_open(out)?,
+        KeyCode::Char('e') => {
+            if let Some(item) = app.tabs[app.active_tab]
+                .entries
+                .get(app.tabs[app.active_tab].cursor)
+                .cloned()
+            {
+                if !item.is_dir {
+                    plugin::open_in_editor(out, &item.path)?;
+                    app.current().refresh();
+                }
+            }
+        }
+        KeyCode::Char('g') | KeyCode::Home => {
+            app.current().cursor = 0;
+        }
+        KeyCode::Char('G') | KeyCode::End => {
+            let len = app.current().entries.len();
+            if len > 0 {
+                app.current().cursor = len - 1;
+            }
+        }
+        KeyCode::Char('~') => {
+            if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+                let tab = app.current();
+                tab.prev_dir = Some(tab.current_dir.clone());
+                tab.current_dir = home;
+                tab.filter_query.clear();
+                tab.cursor = 0;
+                tab.scroll_offset = 0;
+                tab.refresh();
+            }
+        }
+        KeyCode::Char('-') => {
+            let tab = app.current();
+            if let Some(prev) = tab.prev_dir.take() {
+                tab.prev_dir = Some(tab.current_dir.clone());
+                tab.current_dir = prev;
+                tab.filter_query.clear();
+                tab.cursor = 0;
+                tab.scroll_offset = 0;
+                tab.refresh();
+            }
+        }
+        KeyCode::Char('o') => {
+            if let Some(item) = app.tabs[app.active_tab]
+                .entries
+                .get(app.tabs[app.active_tab].cursor)
+                .cloned()
+            {
+                let opener = if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                };
+                if let Err(e) = std::process::Command::new(opener)
+                    .arg(&item.path)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                {
+                    app.current().status_msg = format!("Open failed: {}", e);
+                }
+            }
+        }
+        KeyCode::Char('!') => {
+            let dir = app.tabs[app.active_tab].current_dir.clone();
+            let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+            let _ = execute!(out, Show, LeaveAlternateScreen);
+            let _ = terminal::disable_raw_mode();
+            let _ = std::process::Command::new(&shell).current_dir(&dir).status();
+            let _ = terminal::enable_raw_mode();
+            let _ = execute!(out, EnterAlternateScreen, Hide);
+            app.current().refresh();
+        }
+        KeyCode::Char('.') => {
+            let tab = app.current();
+            tab.show_hidden = !tab.show_hidden;
+            tab.refresh();
+        }
+        KeyCode::Char('/') => {
+            app.mode = InputMode::Filter;
+        }
+        KeyCode::Char(' ') => app.toggle_select(),
+        KeyCode::Char('a') => {
+            let paths: Vec<PathBuf> = app.tabs[app.active_tab]
+                .entries
+                .iter()
+                .map(|e| e.path.clone())
+                .collect();
+            for p in paths {
+                app.selection.insert(p);
+            }
+            app.current().status_msg = format!("Selected {} item(s)", app.selection.len());
+        }
+        KeyCode::Char('A') => {
+            let paths: Vec<PathBuf> = app.tabs[app.active_tab]
+                .entries
+                .iter()
+                .map(|e| e.path.clone())
+                .collect();
+            for p in paths {
+                if !app.selection.remove(&p) {
+                    app.selection.insert(p);
+                }
+            }
+            app.current().status_msg = format!("Selected {} item(s)", app.selection.len());
+        }
+        KeyCode::Char('n') => {
+            app.input_buffer.clear();
+            app.mode = InputMode::NewItem;
+        }
+        KeyCode::Char('r') => {
+            if let Some(item) = app.tabs[app.active_tab]
+                .entries
+                .get(app.tabs[app.active_tab].cursor)
+                .cloned()
+            {
+                app.input_buffer = item.name;
+                app.mode = InputMode::Rename;
+            }
+        }
+        KeyCode::Char('x') => {
+            if !app.selection.is_empty() || !app.tabs[app.active_tab].entries.is_empty() {
+                app.mode = InputMode::ConfirmTrash;
+            }
+        }
+        KeyCode::Char('p') => app.paste_selection(false),
+        KeyCode::Char('v') => app.paste_selection(true),
+        KeyCode::Char(';') => {
+            app.plugins = plugin::load_plugins();
+            if app.plugins.is_empty() {
+                app.current().status_msg =
+                    "No plugins found in ~/.config/dirkey/plugins".to_string();
+            } else {
+                app.mode = InputMode::PluginSelect;
+            }
+        }
+        _ => {}
+    }
+
+    Ok(false)
+}

@@ -1,0 +1,200 @@
+\setuppapersize[A4]
+\setuplayout[
+  location=middle,
+  width=middle,
+  height=middle,
+  topspace=0.95cm,
+  bottomspace=1.5cm,
+  header=0.6cm,
+  headerdistance=1.0cm
+]
+
+\setupbodyfont[pagella, 11pt]
+\setuphead[section][style=\bfa]
+\setuphead[title][align=middle]
+\setupitemize[each][indentnext=no]
+
+\setupinteraction[
+  state=start,
+  title={Dirkey Manual},
+  subtitle={A minimal, keyboard-first terminal file manager for Linux and macOS (Version 0.1.0)},
+  author={Dirkey Contributors},
+  subject={User manual and keyboard shortcut reference for the Dirkey terminal file manager},
+  keyword={Dirkey, nnn, Rust, terminal file manager, keyboard shortcuts, manual},
+]
+
+\placebookmarks[section,subsection]
+\setupinteractionscreen[option=bookmark]
+
+% Keycaps follow Foliokey/Sioyek's TikZ macro. Needs ConTeXt's TikZ module (PGF).
+\usemodule[tikz]
+\usetikzlibrary[backgrounds,calc]
+
+\def\keystroke#1{%
+  \starttikzpicture[baseline=(key.base), very thin, line cap=round, black, rounded corners=0pt]%
+    \node [draw, fill=white, fill opacity=1, rectangle, rounded corners=2pt, inner sep=1pt, minimum width=1.2em, font=\ss\tfx] (key) {#1\strut};
+    \startscope[on background layer]
+      \draw [rounded corners=1pt, fill=white] ($ (key.north west) + (-2pt, 2pt) $) rectangle ($ (key.south east) + (2pt, -2pt) $);
+      \fill [gray!60] ($ (key.south west) + (2pt, 0.1pt) $) -- ($ (key.south west) + (-1pt, -2pt) $)
+                  -- ($ (key.south east) + (1pt, -2pt) $)  -- ($ (key.south east) + (-2pt, 0.1pt) $) -- cycle;
+      \fill [gray!60] ($ (key.south east) + (-0.1pt, 2pt) $) -- ($ (key.south east) + (2pt, -1pt) $)
+                  -- ($ (key.north east) + (2pt, 1pt) $)    -- ($ (key.north east) + (-0.1pt, -2pt) $) -- cycle;
+    \stopscope
+    \draw ($ (key.north west) + (0.1pt, -2pt) $) -- ($ (key.north west) + (-2pt, 1pt) $);
+    \draw ($ (key.north west) + (2pt, -0.1pt) $) -- ($ (key.north west) + (-1pt, 2pt) $);
+    \draw ($ (key.north east) + (-0.1pt, -2pt) $) -- ($ (key.north east) + (2pt, 1pt) $);
+    \draw ($ (key.north east) + (-2pt, -0.1pt) $) -- ($ (key.north east) + (1pt, 2pt) $);
+    \draw ($ (key.south west) + (0.1pt, 2pt) $) -- ($ (key.south west) + (-2pt, -1pt) $);
+    \draw ($ (key.south west) + (2pt, 0.1pt) $) -- ($ (key.south west) + (-1pt, -2pt) $);
+    \draw ($ (key.south east) + (-0.1pt, 2pt) $) -- ($ (key.south east) + (2pt, -1pt) $);
+    \draw ($ (key.south east) + (-2pt, 0.1pt) $) -- ($ (key.south east) + (-1pt, -2pt) $);
+  \stoptikzpicture%
+}
+
+% Define page number with keystroke style.
+\def\pagenum#1{%
+  \keystroke{#1}%
+}
+\setuppagenumbering[state=start, location={header,middle}, command=\pagenum]
+
+\startluacode
+  interfaces.definecommand("keycombo", {
+    arguments = { { "content", "string" } },
+    macro = function(spec)
+      local first = true
+      for part in string.gmatch(spec, "[^+]+") do
+        if part ~= "" then
+          if not first then context("+") end
+          context("\\keystroke{") context(part) context("}")
+          first = false
+        end
+      end
+    end,
+  })
+\stopluacode
+
+\starttext
+
+\startalignment[middle]
+  \title{Dirkey Manual}
+
+  \blank[small]
+
+  \it{A minimal, keyboard-first terminal file manager for Linux and macOS.\\
+  Version 0.1.0}
+\stopalignment
+
+\blank[big]
+
+Dirkey is a minimal Rust terminal file manager inspired by \type{nnn}. It
+focuses on instant startup, low memory usage, and pure keyboard navigation:
+multi-tab contexts (\keystroke{1}--\keystroke{8}), live filtering, batch
+selection, safe trash-first file operations, \type{cd}-on-quit shell
+integration, and an \type{nnn}-compatible plugin bridge. You can launch it
+directly in any directory: \type{dirkey [path]}.
+
+Keycaps follow the Foliokey/Sioyek convention: \keystroke{j} means one key
+press, while \keycombo{Ctrl+g} means holding \keystroke{Ctrl} and pressing
+\keystroke{g}.
+
+\section{Navigation}
+
+Dirkey uses Vim-style directional keys alongside standard arrow keys:
+
+\startitemize
+  \item \keystroke{j} / \keystroke{Down}: move cursor down one entry.
+  \item \keystroke{k} / \keystroke{Up}: move cursor up one entry.
+  \item \keystroke{h} / \keystroke{Left}: go to parent directory (preserving cursor on the previous directory).
+  \item \keystroke{l} / \keystroke{Right} / \keystroke{Enter}: enter directory or open file in \type{\$EDITOR}.
+  \item \keystroke{g} / \keystroke{Home}: jump to the first entry.
+  \item \keystroke{G} / \keystroke{End}: jump to the last entry.
+  \item \keycombo{Ctrl+d} / \keycombo{Ctrl+u}: jump down or up by 10 entries.
+  \item \keystroke{\~{}}: jump to \type{\$HOME}.
+  \item \keystroke{.}: toggle hidden (dot) files.
+\stopitemize
+
+\section{Multi-Tab Contexts (1--8)}
+
+Dirkey provides 8 independent tab contexts displayed in the top bar:
+
+\startitemize
+  \item \keystroke{1}--\keystroke{8}: switch immediately to tab 1 through 8.
+  \item Each tab maintains its own working directory, cursor position, scroll offset, filter query, and hidden-file toggle.
+  \item The active selection set is shared across all tabs, making cross-directory copy and move effortless.
+\stopitemize
+
+\section{Filtering and Selection}
+
+\startitemize
+  \item \keystroke{/}: enter live filter mode. Type to narrow the current directory; press \keystroke{Enter} to keep the filter or \keystroke{Esc} to clear it.
+  \item \keystroke{Space}: toggle selection on the current item and advance the cursor.
+  \item \keystroke{a}: select all visible items in the current directory.
+  \item \keystroke{A}: invert selection for all visible items.
+  \item \keycombo{Ctrl+a}: clear the entire selection.
+\stopitemize
+
+\section{File Operations}
+
+\startitemize
+  \item \keystroke{n}: create a new file (or directory if the name ends with \type{/}).
+  \item \keystroke{r}: rename the item under the cursor.
+  \item \keystroke{x}: move the selection (or hovered item) to Trash after confirmation (\keystroke{y}/\keystroke{Y}).
+  \item \keystroke{p}: copy selected items into the current directory.
+  \item \keystroke{v}: move selected items into the current directory.
+\stopitemize
+
+\section{CD-on-Quit and Shell Integration}
+
+Pressing \keystroke{Q} or \keycombo{Ctrl+g} exits Dirkey and writes the active
+directory to \type{\$DIRKEY_LASTD} (defaulting to
+\type{\~/.config/dirkey/.lastd}). Source \type{scripts/dirkey-cd.sh} in your
+shell configuration to use the \type{n} wrapper function, which automatically
+changes your shell's working directory upon exit.
+
+Pressing \keystroke{q} exits normally without changing the shell directory.
+
+\section{Plugins}
+
+Dirkey discovers executable scripts in \type{\~/.config/dirkey/plugins} (or
+\type{\$XDG_CONFIG_HOME/dirkey/plugins}) and maps them by their first
+character:
+
+\startitemize
+  \item \keystroke{;}: open the plugin selector menu.
+  \item Press the plugin's key to execute it with \type{nnn}-compatible environment variables (\type{NNN_SEL}, hovered file, and current directory).
+\stopitemize
+
+\section{Installation \& Environment}
+
+On Arch Linux and Manjaro, run \type{./scripts/arch-install.sh} to build the
+release binary and install it to \type{/usr/local/bin/dirkey} along with
+\type{/usr/local/share/dirkey/dirkey-cd.sh}.
+
+\startitemize
+  \item \type{\$EDITOR}: external editor used when opening files (defaults to \type{vi}).
+  \item \type{\$DIRKEY_LASTD}: path where \keystroke{Q} / \keycombo{Ctrl+g} writes the \type{cd} command.
+  \item \type{\$XDG_CONFIG_HOME/dirkey/plugins}: directory for executable plugins.
+\stopitemize
+
+\section{Quick Reference}
+
+\starttabulate[|l|p|]
+\NC \bf{Key} \NC \bf{Action} \NC\NR
+\HL
+\NC \keystroke{j} / \keystroke{k} / \keystroke{Down} / \keystroke{Up} \NC Move cursor down / up \NC\NR
+\NC \keystroke{h} / \keystroke{l} / \keystroke{Enter} \NC Parent directory / Enter directory or open file \NC\NR
+\NC \keystroke{g} / \keystroke{G} \NC Jump to first / last entry \NC\NR
+\NC \keycombo{Ctrl+d} / \keycombo{Ctrl+u} \NC Jump down / up 10 entries \NC\NR
+\NC \keystroke{\~{}} / \keystroke{.} \NC Jump to \type{\$HOME} / Toggle hidden files \NC\NR
+\NC \keystroke{1}--\keystroke{8} \NC Switch between tab contexts 1--8 \NC\NR
+\NC \keystroke{/} \NC Live filter (\keystroke{Enter} keep, \keystroke{Esc} clear) \NC\NR
+\NC \keystroke{Space} / \keystroke{a} / \keystroke{A} \NC Toggle select / Select all / Invert selection \NC\NR
+\NC \keycombo{Ctrl+a} \NC Clear selection \NC\NR
+\NC \keystroke{n} / \keystroke{r} / \keystroke{x} \NC New file or dir (\type{/}) / Rename / Trash \NC\NR
+\NC \keystroke{p} / \keystroke{v} \NC Copy / Move selected items here \NC\NR
+\NC \keystroke{;} \NC Open plugin selector menu \NC\NR
+\NC \keystroke{q} \NC Quit \NC\NR
+\NC \keystroke{Q} / \keycombo{Ctrl+g} \NC Quit and change shell directory (\type{cd}-on-quit) \NC\NR
+\stoptabulate
+
+\stoptext

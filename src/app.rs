@@ -1,0 +1,375 @@
+use crate::{
+    fs_ops::{self, FileItem, SortMode},
+    plugin,
+};
+use std::{
+    collections::HashSet,
+    fs,
+    io::{self, BufWriter},
+    path::{Path, PathBuf},
+};
+
+pub const MAX_TABS: usize = 8;
+
+#[derive(PartialEq, Eq)]
+pub enum InputMode {
+    Normal,
+    Filter,
+    NewItem,
+    Rename,
+    ConfirmTrash,
+    PluginSelect,
+}
+
+pub struct TabContext {
+    pub current_dir: PathBuf,
+    pub prev_dir: Option<PathBuf>,
+    pub all_entries: Vec<FileItem>,
+    pub entries: Vec<FileItem>,
+    pub cursor: usize,
+    pub scroll_offset: usize,
+    pub show_hidden: bool,
+    pub detail_mode: bool,
+    pub sort_mode: SortMode,
+    pub filter_query: String,
+    pub status_msg: String,
+}
+
+impl TabContext {
+    pub fn new(dir: PathBuf) -> Self {
+        let mut ctx = Self {
+            current_dir: dir,
+            prev_dir: None,
+            all_entries: Vec::new(),
+            entries: Vec::new(),
+            cursor: 0,
+            scroll_offset: 0,
+            show_hidden: false,
+            detail_mode: false,
+            sort_mode: SortMode::Name,
+            filter_query: String::new(),
+            status_msg: String::new(),
+        };
+        ctx.refresh();
+        ctx
+    }
+
+    pub fn refresh(&mut self) {
+        match fs_ops::read_directory(&self.current_dir, self.show_hidden, self.sort_mode) {
+            Ok(items) => {
+                self.all_entries = items;
+                self.apply_filter();
+            }
+            Err(e) => {
+                self.all_entries.clear();
+                self.entries.clear();
+                self.status_msg = format!("Error: {}", e);
+            }
+        }
+    }
+
+    pub fn apply_filter(&mut self) {
+        if self.filter_query.is_empty() {
+            self.entries = self.all_entries.clone();
+        } else {
+            let q = self.filter_query.to_lowercase();
+            self.entries = self
+                .all_entries
+                .iter()
+                .filter(|item| item.name.to_lowercase().contains(&q))
+                .cloned()
+                .collect();
+        }
+
+        if self.cursor >= self.entries.len() {
+            self.cursor = self.entries.len().saturating_sub(1);
+        }
+        self.scroll_offset = 0;
+    }
+
+    pub fn move_up(&mut self) {
+        if self.cursor > 0 {
+            self.cursor -= 1;
+        }
+    }
+
+    pub fn move_down(&mut self) {
+        if !self.entries.is_empty() && self.cursor + 1 < self.entries.len() {
+            self.cursor += 1;
+        }
+    }
+
+    pub fn go_parent(&mut self) {
+        if let Some(parent) = self.current_dir.parent() {
+            let old_dir = self.current_dir.clone();
+            self.prev_dir = Some(old_dir.clone());
+            self.current_dir = parent.to_path_buf();
+            self.filter_query.clear();
+            self.status_msg.clear();
+            self.cursor = 0;
+            self.scroll_offset = 0;
+            self.refresh();
+
+            if let Some(pos) = self.entries.iter().position(|e| e.path == old_dir) {
+                self.cursor = pos;
+            }
+        }
+    }
+
+    pub fn adjust_scroll(&mut self, list_height: usize) {
+        if list_height == 0 {
+            return;
+        }
+        if self.cursor < self.scroll_offset {
+            self.scroll_offset = self.cursor;
+        } else if self.cursor >= self.scroll_offset + list_height {
+            self.scroll_offset = self.cursor - list_height + 1;
+        }
+    }
+}
+
+pub struct App {
+    pub tabs: Vec<TabContext>,
+    pub active_tab: usize,
+    pub mode: InputMode,
+    pub input_buffer: String,
+    pub selection: HashSet<PathBuf>,
+    pub plugins: Vec<(String, PathBuf)>,
+}
+
+impl App {
+    pub fn new(start_dir: PathBuf) -> Self {
+        let mut tabs = Vec::with_capacity(MAX_TABS);
+        for _ in 0..MAX_TABS {
+            tabs.push(TabContext::new(start_dir.clone()));
+        }
+        Self {
+            tabs,
+            active_tab: 0,
+            mode: InputMode::Normal,
+            input_buffer: String::new(),
+            selection: HashSet::new(),
+            plugins: Vec::new(),
+        }
+    }
+
+    pub fn current(&mut self) -> &mut TabContext {
+        &mut self.tabs[self.active_tab]
+    }
+
+    pub fn refresh_all_tabs(&mut self) {
+        for tab in &mut self.tabs {
+            tab.refresh();
+        }
+    }
+
+    pub fn toggle_select(&mut self) {
+        let tab = &mut self.tabs[self.active_tab];
+        if let Some(item) = tab.entries.get(tab.cursor).cloned() {
+            if !self.selection.remove(&item.path) {
+                self.selection.insert(item.path);
+            }
+            tab.move_down();
+        }
+    }
+
+    pub fn enter_or_open(&mut self, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {
+        let item = match self.tabs[self.active_tab].entries.get(self.tabs[self.active_tab].cursor) {
+            Some(it) => it.clone(),
+            None => return Ok(()),
+        };
+
+        if item.is_dir {
+            let tab = self.current();
+            tab.prev_dir = Some(tab.current_dir.clone());
+            tab.current_dir = item.path;
+            tab.filter_query.clear();
+            tab.status_msg.clear();
+            tab.cursor = 0;
+            tab.scroll_offset = 0;
+            tab.refresh();
+        } else {
+            plugin::open_in_editor(out, &item.path)?;
+            self.current().refresh();
+        }
+        Ok(())
+    }
+
+    pub fn create_new_item(&mut self) {
+        let name = self.input_buffer.trim().to_string();
+        self.input_buffer.clear();
+        self.mode = InputMode::Normal;
+
+        if name.is_empty() {
+            return;
+        }
+
+        let target = self.tabs[self.active_tab].current_dir.join(&name);
+        let res = if name.ends_with('/') {
+            fs::create_dir_all(&target)
+        } else {
+            if let Some(parent) = target.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&target)
+                .map(|_| ())
+        };
+
+        self.refresh_all_tabs();
+        self.current().status_msg = match res {
+            Ok(_) => format!("Created: {}", name),
+            Err(e) => format!("Create failed: {}", e),
+        };
+    }
+
+    pub fn rename_current_item(&mut self) {
+        let new_name = self.input_buffer.trim().to_string();
+        self.input_buffer.clear();
+        self.mode = InputMode::Normal;
+
+        if new_name.is_empty() {
+            return;
+        }
+
+        let tab = &self.tabs[self.active_tab];
+        let Some(item) = tab.entries.get(tab.cursor).cloned() else {
+            return;
+        };
+
+        let dest = tab.current_dir.join(&new_name);
+        if item.path == dest {
+            return;
+        }
+
+        match fs::rename(&item.path, &dest) {
+            Ok(_) => {
+                self.selection.remove(&item.path);
+                self.refresh_all_tabs();
+                self.current().status_msg = format!("Renamed to: {}", new_name);
+            }
+            Err(e) => {
+                self.current().status_msg = format!("Rename failed: {}", e);
+            }
+        }
+    }
+
+    pub fn trash_targets(&mut self) {
+        self.mode = InputMode::Normal;
+
+        let targets: Vec<PathBuf> = if !self.selection.is_empty() {
+            self.selection.iter().cloned().collect()
+        } else if let Some(item) = self.tabs[self.active_tab]
+            .entries
+            .get(self.tabs[self.active_tab].cursor)
+        {
+            vec![item.path.clone()]
+        } else {
+            return;
+        };
+
+        let mut moved = 0;
+        let mut last_err = None;
+
+        for path in &targets {
+            match fs_ops::move_to_trash(path) {
+                Ok(_) => {
+                    self.selection.remove(path);
+                    moved += 1;
+                }
+                Err(e) => last_err = Some(format!("Trash failed: {}", e)),
+            }
+        }
+
+        self.refresh_all_tabs();
+        self.current().status_msg = match last_err {
+            Some(err) => err,
+            None => format!("Trashed {} item(s)", moved),
+        };
+    }
+
+    pub fn paste_selection(&mut self, is_move: bool) {
+        if self.selection.is_empty() {
+            self.current().status_msg = "Selection is empty".to_string();
+            return;
+        }
+
+        let dest_dir = self.tabs[self.active_tab].current_dir.clone();
+        let mut success_count = 0;
+        let mut error_msg = None;
+
+        for src in self.selection.iter() {
+            let Some(file_name) = src.file_name() else { continue };
+            let dest = dest_dir.join(file_name);
+
+            if src == &dest {
+                continue;
+            }
+
+            let res = if is_move {
+                fs::rename(src, &dest).or_else(|_| {
+                    fs_ops::copy_recursive(src, &dest)?;
+                    fs_ops::remove_recursive(src)
+                })
+            } else {
+                fs_ops::copy_recursive(src, &dest)
+            };
+
+            match res {
+                Ok(_) => success_count += 1,
+                Err(e) => error_msg = Some(format!("Failed {}: {}", file_name.to_string_lossy(), e)),
+            }
+        }
+
+        if is_move && error_msg.is_none() {
+            self.selection.clear();
+        }
+
+        self.refresh_all_tabs();
+
+        let action = if is_move { "Moved" } else { "Copied" };
+        self.current().status_msg = match error_msg {
+            Some(err) => err,
+            None => format!("{} {} item(s)", action, success_count),
+        };
+    }
+
+    pub fn open_plugin_menu(&mut self) {
+        self.plugins = plugin::load_plugins();
+        self.mode = InputMode::PluginSelect;
+    }
+
+    pub fn run_plugin(&mut self, plugin_path: &Path, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {
+        let current_dir = self.tabs[self.active_tab].current_dir.clone();
+        let hovered_name = self.tabs[self.active_tab]
+            .entries
+            .get(self.tabs[self.active_tab].cursor)
+            .map(|i| i.name.clone());
+
+        let result = plugin::execute_plugin(
+            plugin_path,
+            &current_dir,
+            hovered_name.as_deref(),
+            &self.selection,
+            out,
+        );
+
+        match result {
+            Ok(Some(new_dir)) => {
+                let tab = self.current();
+                tab.current_dir = new_dir;
+                tab.filter_query.clear();
+                tab.cursor = 0;
+                tab.scroll_offset = 0;
+                tab.refresh();
+            }
+            Ok(None) => self.refresh_all_tabs(),
+            Err(e) => {
+                self.current().status_msg = format!("Plugin error: {}", e);
+            }
+        }
+        Ok(())
+    }
+}
