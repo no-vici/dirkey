@@ -505,9 +505,14 @@ impl App {
             let mut dest = dest_dir.join(file_name);
             match choice {
                 'o' => {
-                    let _ = fs_ops::remove_recursive(&dest);
-                    if let Err(e) = self.execute_single_paste(&src, &dest) {
-                        self.current().status_msg = format!("Overwrite failed: {}", e);
+                    if src == dest {
+                        self.selection.remove(&src);
+                        self.paste_done += 1;
+                    } else {
+                        let _ = fs_ops::remove_recursive(&dest);
+                        if let Err(e) = self.execute_single_paste(&src, &dest) {
+                            self.current().status_msg = format!("Overwrite failed: {}", e);
+                        }
                     }
                 }
                 'r' => {
