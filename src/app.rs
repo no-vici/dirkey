@@ -431,7 +431,8 @@ impl App {
         let mut success_count = 0;
         let mut error_msg = None;
 
-        for src in self.selection.iter() {
+        let sources: Vec<PathBuf> = self.selection.iter().cloned().collect();
+        for src in &sources {
             let Some(file_name) = src.file_name() else { continue };
             let dest = dest_dir.join(file_name);
 
