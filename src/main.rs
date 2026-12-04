@@ -109,10 +109,26 @@ fn main() -> io::Result<()> {
             Event::Resize(_, _) => {}
             _ => {}
         }
+
+        // Drain queued key-repeat events before re-rendering to prevent lag on long lists
+        while event::poll(std::time::Duration::ZERO)? {
+            match event::read()? {
+                Event::Key(key) => {
+                    if handle_key(&mut app, key, &mut out, &mut previewer)? {
+                        return finish_picker(&app, picker_output);
+                    }
+                }
+                Event::Resize(_, _) => {}
+                _ => {}
+            }
+        }
     }
 
     drop(_guard);
+    finish_picker(&app, picker_output)
+}
 
+fn finish_picker(app: &App, picker_output: Option<String>) -> io::Result<()> {
     if let Some(target) = picker_output {
         let picked: Vec<String> = if !app.selection.is_empty() {
             app.selection.iter().map(|p| p.to_string_lossy().into_owned()).collect()
