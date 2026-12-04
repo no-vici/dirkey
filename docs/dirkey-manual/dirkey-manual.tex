@@ -135,15 +135,52 @@ Dirkey provides 8 independent tab contexts displayed in the top bar:
   \item \keycombo{Ctrl+a}: clear the entire selection.
 \stopitemize
 
+\section{View, Sorting, and File Info}
+
+\startitemize
+  \item \keystroke{d}: toggle \bf{Detail Mode} to display POSIX permissions (\type{drwxr-xr-x}), modification timestamp (\type{YYYY-MM-DD HH:MM}), and human-readable size.
+  \item \keystroke{t}: cycle sort modes: \type{Name} (natural sort, so \type{file2} precedes \type{file10}) $\rightarrow$ \type{Time} $\rightarrow$ \type{Size} $\rightarrow$ \type{Ext}.
+  \item \keystroke{z}: reverse the active sort order.
+  \item \keystroke{f}: open the \bf{File Info} popup (\type{stat}, \type{file}, and \type{du -sh} total size for directories). Use \keystroke{Up}/\keystroke{Down} to scroll, \keystroke{n}/\keystroke{j} for next, \keystroke{p}/\keystroke{k} for previous, and \keystroke{q}/\keystroke{Esc} to close.
+\stopitemize
+
+\section{Bookmarks and Quick Navigation}
+
+\startitemize
+  \item \keystroke{-}: jump back to the previous directory in the current tab.
+  \item \keystroke{b}: open the bookmark bar (reads \type{\$NNN_BMS} first, then \type{\$DIRKEY_BMS}, formatted as \type{key:path;...}) and press a single key to jump.
+\stopitemize
+
 \section{File Operations}
 
 \startitemize
   \item \keystroke{n}: open the creation prompt (\type{['f'ile]/'d'ir/'s'ym/'h'ard?}) to create a file, directory, symlink, or hardlink.
   \item \keystroke{r}: rename the item under the cursor.
+  \item \keystroke{c}: duplicate the hovered item as \type{<name>.copy}.
+  \item \keystroke{*}: toggle executable permission (\type{chmod +x} / \type{-x}) on the hovered item.
   \item \keystroke{x} / \keycombo{Ctrl+x}: move the selection or current item to Trash (prompts \type{'c'urrent/'s'el?} when items are selected, followed by \type{(y/n)}).
-  \item \keystroke{Enter} on an archive: open the archive prompt (\type{['l's]/'o'pen/e'x'tract/'m'nt?}) to list, open, or extract.
-  \item \keystroke{p}: copy selected items into the current directory.
-  \item \keystroke{v}: move selected items into the current directory.
+  \item \keystroke{X}: permanently delete the selection or current item (bypasses Trash; useful for external drives).
+  \item \keystroke{p} / \keystroke{v}: copy or move selected items into the current directory.
+  \item \keystroke{y}: yank the absolute path(s) of the selection or hovered item to the system clipboard (\type{wl-copy}, \type{xclip}, \type{xsel}, or \type{pbcopy}).
+  \item \keystroke{Enter} on an archive: open the archive prompt (\type{['l's]/'o'pen/e'x'tract/'m'nt?}) to list (\keystroke{l}), open (\keystroke{o}), or extract (\keystroke{x}).
+\stopitemize
+
+\section{External Tools, Subshell, and File Picker}
+
+\startitemize
+  \item \keystroke{e}: edit the hovered file in \type{\$EDITOR}.
+  \item \keystroke{o}: open the hovered item with the system opener (\type{xdg-open} / \type{open}).
+  \item \keystroke{!}: spawn an interactive subshell (\type{\$SHELL}) in the current directory; type \type{exit} to return.
+  \item \keystroke{:}: run a one-off shell command in the current directory (exports \type{\$dirkey} and \type{\$nnn} as the hovered filename).
+  \item \type{dirkey -p -} (or \type{-p <file>}): launch in \bf{File Picker} mode; quitting with \keystroke{q} prints selected path(s) to \type{stdout} or writes them to \type{<file>}.
+\stopitemize
+
+\section{Beginner's Workflow}
+
+\startitemize
+  \item \bf{Fast directory switching}: launch via the \type{d} (or \type{n}) shell wrapper, navigate with \keystroke{j}/\keystroke{k}/\keystroke{h}/\keystroke{l} or \keystroke{/} filter, and press \keycombo{Ctrl+g} (or \keystroke{Q}) to drop your shell directly into that folder.
+  \item \bf{Cross-directory copy/move}: mark files with \keystroke{Space} in Tab \keystroke{1}, press \keystroke{Tab} (or \keystroke{2}) to switch to another folder, and press \keystroke{p} (copy) or \keystroke{v} (move).
+  \item \bf{Quick cleanup}: press \keystroke{/} to filter temporary files, \keystroke{a} to select all matches, and \keystroke{x} (or \keystroke{X} on USB drives) to delete them in one batch.
 \stopitemize
 
 \section{CD-on-Quit and Shell Integration}
