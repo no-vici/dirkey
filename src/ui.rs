@@ -124,9 +124,9 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         let inner_w = box_w.saturating_sub(4);
         let inner_h = box_h.saturating_sub(2);
 
-        let title = app.tabs[active_idx]
+        let title = tab
             .entries
-            .get(app.tabs[active_idx].cursor)
+            .get(tab.cursor)
             .map(|e| e.name.as_str())
             .unwrap_or("Info");
         let top_border = format!(
