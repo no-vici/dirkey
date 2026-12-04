@@ -67,9 +67,10 @@ impl Previewer {
         if self.last_sent.as_deref() == Some(path) {
             return;
         }
-        self.last_sent = Some(path.to_path_buf());
         if let Some(tx) = &self.tx {
-            let _ = tx.try_send(path.to_path_buf());
+            if tx.try_send(path.to_path_buf()).is_ok() {
+                self.last_sent = Some(path.to_path_buf());
+            }
         }
     }
 }

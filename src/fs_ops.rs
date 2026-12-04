@@ -243,15 +243,37 @@ pub fn read_directory(
     Ok(items)
 }
 
+pub fn is_same_or_subpath(parent: &Path, child: &Path) -> bool {
+    let p = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+    let c = fs::canonicalize(child).unwrap_or_else(|_| child.to_path_buf());
+    c == p || c.starts_with(&p)
+}
+
 pub fn copy_recursive(src: &Path, dest: &Path) -> io::Result<()> {
     let meta = fs::symlink_metadata(src)?;
+    if meta.file_type().is_symlink() {
+        if fs::symlink_metadata(dest).is_ok() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Destination already exists"));
+        }
+        let target = fs::read_link(src)?;
+        return std::os::unix::fs::symlink(target, dest);
+    }
     if meta.is_dir() {
+        if is_same_or_subpath(src, dest) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Cannot copy a directory into itself",
+            ));
+        }
         fs::create_dir_all(dest)?;
         for entry in fs::read_dir(src)? {
             let entry = entry?;
             copy_recursive(&entry.path(), &dest.join(entry.file_name()))?;
         }
     } else {
+        if fs::symlink_metadata(dest).is_ok() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Destination already exists"));
+        }
         fs::copy(src, dest)?;
     }
     Ok(())
@@ -300,4 +322,45 @@ pub fn move_to_trash(src: &Path) -> io::Result<()> {
         copy_recursive(src, &dest)?;
         remove_recursive(src)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_natural_cmp() {
+        assert_eq!(natural_cmp("file2.txt", "file10.txt"), Ordering::Less);
+        assert_eq!(natural_cmp("chap10", "chap2"), Ordering::Greater);
+    }
+
+    #[test]
+    fn test_copy_no_overwrite_and_symlink() {
+        let tmp = env::temp_dir().join(format!("dirkey-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let src = tmp.join("a.txt");
+        let dst = tmp.join("b.txt");
+        fs::write(&src, b"hello").unwrap();
+        fs::write(&dst, b"world").unwrap();
+
+        let err = copy_recursive(&src, &dst).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&dst).unwrap(), b"world");
+
+        let broken_link = tmp.join("broken");
+        std::os::unix::fs::symlink("/nonexistent/target", &broken_link).unwrap();
+        let copied_link = tmp.join("broken_copy");
+        copy_recursive(&broken_link, &copied_link).unwrap();
+        assert!(fs::symlink_metadata(&copied_link).unwrap().file_type().is_symlink());
+
+        let dir = tmp.join("d1");
+        fs::create_dir_all(&dir).unwrap();
+        let sub = dir.join("sub");
+        let err_sub = copy_recursive(&dir, &sub).unwrap_err();
+        assert_eq!(err_sub.kind(), io::ErrorKind::InvalidInput);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

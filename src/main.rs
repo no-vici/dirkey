@@ -24,7 +24,10 @@ impl TerminalGuard {
     fn new() -> io::Result<Self> {
         terminal::enable_raw_mode()?;
         let mut stdout = io::stdout();
-        execute!(stdout, EnterAlternateScreen, Hide)?;
+        if let Err(e) = execute!(stdout, EnterAlternateScreen, Hide) {
+            let _ = terminal::disable_raw_mode();
+            return Err(e);
+        }
         Ok(Self)
     }
 }
@@ -58,8 +61,7 @@ fn write_lastd(dir: &PathBuf) {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let content = format!("cd '{}'\n", dir.to_string_lossy().replace('\'', "'\\''"));
-        let _ = fs::write(path, content);
+        let _ = fs::write(path, dir.to_string_lossy().as_bytes());
     }
 }
 
@@ -82,6 +84,7 @@ fn main() -> io::Result<()> {
 
     let start_dir = start_dir_arg
         .or_else(|| env::current_dir().ok())
+        .and_then(|p| fs::canonicalize(&p).ok().or(Some(p)))
         .unwrap_or_else(|| PathBuf::from("/"));
 
     let _guard = TerminalGuard::new()?;

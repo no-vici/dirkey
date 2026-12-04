@@ -17,6 +17,7 @@ DEFAULT_OUTPUT = ROOT / "dirkey-codebase.txt"
 TEXT_SUFFIXES = {
     ".config",
     ".desktop",
+    ".fish",
     ".lock",
     ".md",
     ".py",

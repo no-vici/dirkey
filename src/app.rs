@@ -328,6 +328,11 @@ impl App {
             return;
         }
 
+        if fs::symlink_metadata(&dest).is_ok() {
+            self.current().status_msg = format!("Rename failed: {} already exists", new_name);
+            return;
+        }
+
         match fs::rename(&item.path, &dest) {
             Ok(_) => {
                 self.selection.remove(&item.path);
@@ -392,10 +397,19 @@ impl App {
                 continue;
             }
 
+            if fs::symlink_metadata(&dest).is_ok() {
+                error_msg = Some(format!("Skipped (exists): {}", file_name.to_string_lossy()));
+                continue;
+            }
+
             let res = if is_move {
-                fs::rename(src, &dest).or_else(|_| {
-                    fs_ops::copy_recursive(src, &dest)?;
-                    fs_ops::remove_recursive(src)
+                fs::rename(src, &dest).or_else(|e| {
+                    if e.raw_os_error() == Some(18) {
+                        fs_ops::copy_recursive(src, &dest)?;
+                        fs_ops::remove_recursive(src)
+                    } else {
+                        Err(e)
+                    }
                 })
             } else {
                 fs_ops::copy_recursive(src, &dest)
@@ -507,7 +521,7 @@ impl App {
             Ok(meta) => {
                 let mut perms = meta.permissions();
                 let mode = perms.mode();
-                let new_mode = if mode & 0o111 != 0 { mode & !0o111 } else { mode | 0o755 };
+                let new_mode = if mode & 0o111 != 0 { mode & !0o111 } else { mode | 0o111 };
                 perms.set_mode(new_mode);
                 match fs::set_permissions(&item.path, perms) {
                     Ok(_) => {

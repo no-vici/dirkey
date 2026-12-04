@@ -15,7 +15,8 @@ d() {
     DIRKEY_LVL=1 dirkey "$@"
 
     if [ -f "$DIRKEY_LASTD" ]; then
-        . "$DIRKEY_LASTD"
+        target="$(cat "$DIRKEY_LASTD")"
         rm -f "$DIRKEY_LASTD"
+        [ -d "$target" ] && cd -- "$target"
     fi
 }
