@@ -21,6 +21,7 @@ pub enum InputMode {
     ConfirmTrashScope,
     ConfirmTrash,
     ConfirmPermDelete,
+    PasteConflict,
     Bookmark,
     AddBookmark,
     ShellCmd,
@@ -191,6 +192,9 @@ pub struct App {
     pub mode: InputMode,
     pub new_item_kind: NewItemKind,
     pub trash_sel: bool,
+    pub pending_paste: Vec<PathBuf>,
+    pub paste_is_move: bool,
+    pub paste_done: usize,
     pub input_buffer: String,
     pub selection: HashSet<PathBuf>,
     pub plugins: Vec<(String, PathBuf)>,
@@ -219,6 +223,9 @@ impl App {
             mode: InputMode::Normal,
             new_item_kind: NewItemKind::File,
             trash_sel: false,
+            pending_paste: Vec::new(),
+            paste_is_move: false,
+            paste_done: 0,
             input_buffer: String::new(),
             selection: HashSet::new(),
             plugins: Vec::new(),
@@ -449,56 +456,91 @@ impl App {
             self.current().status_msg = "Selection is empty".to_string();
             return;
         }
+        self.pending_paste = self.selection.iter().cloned().collect();
+        self.paste_is_move = is_move;
+        self.paste_done = 0;
+        self.process_paste_queue();
+    }
 
+    pub fn process_paste_queue(&mut self) {
         let dest_dir = self.tabs[self.active_tab].current_dir.clone();
-        let mut success_count = 0;
         let mut error_msg = None;
 
-        let sources: Vec<PathBuf> = self.selection.iter().cloned().collect();
-        for src in &sources {
-            let Some(file_name) = src.file_name() else { continue };
-            let dest = dest_dir.join(file_name);
-
-            if src == &dest {
+        while let Some(src) = self.pending_paste.first().cloned() {
+            let Some(file_name) = src.file_name() else {
+                self.pending_paste.remove(0);
                 continue;
-            }
-
-            if fs::symlink_metadata(&dest).is_ok() {
-                error_msg = Some(format!("Skipped (exists): {}", file_name.to_string_lossy()));
-                continue;
-            }
-
-            let res = if is_move {
-                fs::rename(src, &dest).or_else(|e| {
-                    if e.raw_os_error() == Some(18) {
-                        fs_ops::copy_recursive(src, &dest)?;
-                        fs_ops::remove_recursive(src)
-                    } else {
-                        Err(e)
-                    }
-                })
-            } else {
-                fs_ops::copy_recursive(src, &dest)
             };
-
-            match res {
-                Ok(_) => {
-                    if is_move {
-                        self.selection.remove(src);
-                    }
-                    success_count += 1;
-                }
-                Err(e) => error_msg = Some(format!("Failed {}: {}", file_name.to_string_lossy(), e)),
+            let dest = dest_dir.join(file_name);
+            if fs::symlink_metadata(&dest).is_ok() {
+                self.mode = InputMode::PasteConflict;
+                return;
+            }
+            self.pending_paste.remove(0);
+            if let Err(e) = self.execute_single_paste(&src, &dest) {
+                error_msg = Some(format!("Failed {}: {}", file_name.to_string_lossy(), e));
             }
         }
 
+        self.mode = InputMode::Normal;
+        self.invalidate_all_size_caches();
         self.refresh_all_tabs();
-
-        let action = if is_move { "Moved" } else { "Copied" };
+        let action = if self.paste_is_move { "Moved" } else { "Copied" };
         self.current().status_msg = match error_msg {
             Some(err) => err,
-            None => format!("{} {} item(s)", action, success_count),
+            None => format!("{} {} item(s)", action, self.paste_done),
         };
+    }
+
+    pub fn resolve_paste_conflict(&mut self, choice: char) {
+        let Some(src) = self.pending_paste.first().cloned() else {
+            self.mode = InputMode::Normal;
+            return;
+        };
+        self.pending_paste.remove(0);
+        let dest_dir = self.tabs[self.active_tab].current_dir.clone();
+        if let Some(file_name) = src.file_name() {
+            let mut dest = dest_dir.join(file_name);
+            match choice {
+                'o' => {
+                    let _ = fs_ops::remove_recursive(&dest);
+                    if let Err(e) = self.execute_single_paste(&src, &dest) {
+                        self.current().status_msg = format!("Overwrite failed: {}", e);
+                    }
+                }
+                'r' => {
+                    let base = file_name.to_string_lossy();
+                    let mut idx = 1usize;
+                    while fs::symlink_metadata(&dest).is_ok() {
+                        dest = dest_dir.join(format!("{}_{}", base, idx));
+                        idx += 1;
+                    }
+                    if let Err(e) = self.execute_single_paste(&src, &dest) {
+                        self.current().status_msg = format!("Rename paste failed: {}", e);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.process_paste_queue();
+    }
+
+    fn execute_single_paste(&mut self, src: &Path, dest: &Path) -> io::Result<()> {
+        if self.paste_is_move {
+            fs::rename(src, dest).or_else(|e| {
+                if e.raw_os_error() == Some(18) {
+                    fs_ops::copy_recursive(src, dest)?;
+                    fs_ops::remove_recursive(src)
+                } else {
+                    Err(e)
+                }
+            })?;
+            self.selection.remove(src);
+        } else {
+            fs_ops::copy_recursive(src, dest)?;
+        }
+        self.paste_done += 1;
+        Ok(())
     }
 
     pub fn run_plugin(&mut self, plugin_path: &Path, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {

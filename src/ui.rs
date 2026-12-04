@@ -277,6 +277,18 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
             write!(out, "{}", line.chars().take(cols).collect::<String>())?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }
+        InputMode::PasteConflict => {
+            queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
+            let name = app
+                .pending_paste
+                .first()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let line = format!("Exists '{}': 'o'verwrite / 'r'ename / 's'kip?", name);
+            write!(out, "{}", line.chars().take(cols).collect::<String>())?;
+            queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
+        }
         InputMode::Bookmark => {
             queue!(out, SetForegroundColor(Color::Cyan), SetAttribute(Attribute::Bold))?;
             let keys: String = app

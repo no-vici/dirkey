@@ -306,6 +306,21 @@ fn handle_key(
             }
             Ok(false)
         }
+        InputMode::PasteConflict => {
+            match key.code {
+                KeyCode::Char('o') | KeyCode::Char('O') => app.resolve_paste_conflict('o'),
+                KeyCode::Char('r') | KeyCode::Char('R') => app.resolve_paste_conflict('r'),
+                KeyCode::Char('s') | KeyCode::Char('S') => app.resolve_paste_conflict('s'),
+                KeyCode::Esc => {
+                    app.pending_paste.clear();
+                    app.mode = InputMode::Normal;
+                    app.refresh_all_tabs();
+                    app.current().status_msg = "Paste cancelled".to_string();
+                }
+                _ => {}
+            }
+            Ok(false)
+        }
         InputMode::Bookmark => {
             app.mode = InputMode::Normal;
             if let KeyCode::Char(c) = key.code
