@@ -22,5 +22,6 @@ package() {
   cd "$srcdir/$pkgname-$pkgver"
   install -Dm755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
   install -Dm644 "scripts/dirkey-cd.sh" "$pkgdir/usr/share/$pkgname/dirkey-cd.sh"
+  install -Dm644 "scripts/dirkey-cd.fish" "$pkgdir/usr/share/$pkgname/dirkey-cd.fish"
   install -Dm644 "README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

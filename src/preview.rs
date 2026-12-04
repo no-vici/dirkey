@@ -33,7 +33,10 @@ impl Previewer {
             return Err("mkfifo returned non-zero".to_string());
         }
 
-        spawn_preview_pane(&plugin_path, &fifo_path)?;
+        if let Err(e) = spawn_preview_pane(&plugin_path, &fifo_path) {
+            let _ = fs::remove_file(&fifo_path);
+            return Err(e);
+        }
 
         let (tx, rx) = mpsc::sync_channel::<PathBuf>(1);
         let fifo_clone = fifo_path.clone();

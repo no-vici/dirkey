@@ -243,9 +243,37 @@ pub fn read_directory(
     Ok(items)
 }
 
+pub fn canonicalize_with_nonexistent(path: &Path) -> PathBuf {
+    if let Ok(c) = fs::canonicalize(path) {
+        return c;
+    }
+    let mut cur = path.to_path_buf();
+    let mut tail = Vec::new();
+    while !cur.exists() && fs::symlink_metadata(&cur).is_err() {
+        if let Some(name) = cur.file_name() {
+            tail.push(name.to_os_string());
+        } else {
+            break;
+        }
+        if let Some(parent) = cur.parent() {
+            if parent.as_os_str().is_empty() {
+                break;
+            }
+            cur = parent.to_path_buf();
+        } else {
+            break;
+        }
+    }
+    let mut base = fs::canonicalize(&cur).unwrap_or(cur);
+    for comp in tail.into_iter().rev() {
+        base.push(comp);
+    }
+    base
+}
+
 pub fn is_same_or_subpath(parent: &Path, child: &Path) -> bool {
-    let p = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-    let c = fs::canonicalize(child).unwrap_or_else(|_| child.to_path_buf());
+    let p = canonicalize_with_nonexistent(parent);
+    let c = canonicalize_with_nonexistent(child);
     c == p || c.starts_with(&p)
 }
 
@@ -265,16 +293,19 @@ pub fn copy_recursive(src: &Path, dest: &Path) -> io::Result<()> {
                 "Cannot copy a directory into itself",
             ));
         }
-        fs::create_dir_all(dest)?;
+        if fs::symlink_metadata(dest).is_ok() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Destination directory already exists"));
+        }
+        fs::create_dir(dest)?;
         for entry in fs::read_dir(src)? {
             let entry = entry?;
             copy_recursive(&entry.path(), &dest.join(entry.file_name()))?;
         }
     } else {
-        if fs::symlink_metadata(dest).is_ok() {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Destination already exists"));
-        }
-        fs::copy(src, dest)?;
+        let mut src_f = fs::File::open(src)?;
+        let mut dst_f = fs::OpenOptions::new().write(true).create_new(true).open(dest)?;
+        io::copy(&mut src_f, &mut dst_f)?;
+        let _ = dst_f.set_permissions(meta.permissions());
     }
     Ok(())
 }
@@ -334,13 +365,16 @@ pub fn move_to_trash(src: &Path) -> io::Result<()> {
     if cfg!(target_os = "macos") {
         let trash_dir = home_path.join(".Trash");
         fs::create_dir_all(&trash_dir)?;
+        let base = file_name.to_string_lossy();
         let mut dest = trash_dir.join(file_name);
-        if dest.exists() {
+        let mut counter = 1usize;
+        while fs::symlink_metadata(&dest).is_ok() {
             let ts = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            dest = trash_dir.join(format!("{}_{}", file_name.to_string_lossy(), ts));
+            dest = trash_dir.join(format!("{}_{}_{}", base, ts, counter));
+            counter += 1;
         }
         return fs::rename(src, &dest).or_else(|e| {
             if e.raw_os_error() == Some(18) {
@@ -361,32 +395,48 @@ pub fn move_to_trash(src: &Path) -> io::Result<()> {
     fs::create_dir_all(&files_dir)?;
     fs::create_dir_all(&info_dir)?;
 
-    let abs_src = fs::canonicalize(src).unwrap_or_else(|_| src.to_path_buf());
+    // Resolve parent directory without following a symlink at src itself
+    let abs_src = match src.parent() {
+        Some(p) if !p.as_os_str().is_empty() => {
+            fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).join(file_name)
+        }
+        _ => env::current_dir().unwrap_or_else(|_| PathBuf::from("/")).join(file_name),
+    };
     let base_name = file_name.to_string_lossy();
     let mut trashed_name = base_name.to_string();
     let mut dest = files_dir.join(&trashed_name);
     let mut info_file = info_dir.join(format!("{}.trashinfo", trashed_name));
 
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    use std::os::unix::ffi::OsStrExt;
+    let encoded_path = encode_trash_path_bytes(abs_src.as_os_str().as_bytes());
+    let deletion_date = format_iso8601_utc(now_secs);
+    let trashinfo_content = format!(
+        "[Trash Info]\nPath={}\nDeletionDate={}\n",
+        encoded_path, deletion_date
+    );
+
     let mut counter = 1usize;
-    while dest.exists() || info_file.exists() {
+    loop {
+        if fs::symlink_metadata(&dest).is_err() {
+            match fs::OpenOptions::new().write(true).create_new(true).open(&info_file) {
+                Ok(mut f) => {
+                    use std::io::Write;
+                    f.write_all(trashinfo_content.as_bytes())?;
+                    break;
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+        }
         trashed_name = format!("{}_{}", base_name, counter);
         dest = files_dir.join(&trashed_name);
         info_file = info_dir.join(format!("{}.trashinfo", trashed_name));
         counter += 1;
     }
-
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let encoded_path = encode_trash_path(&abs_src.to_string_lossy());
-    let deletion_date = format_iso8601_utc(now_secs);
-
-    let trashinfo_content = format!(
-        "[Trash Info]\nPath={}\nDeletionDate={}\n",
-        encoded_path, deletion_date
-    );
-    fs::write(&info_file, trashinfo_content)?;
 
     if let Err(e) = fs::rename(src, &dest).or_else(|e| {
         if e.raw_os_error() == Some(18) {
@@ -403,9 +453,9 @@ pub fn move_to_trash(src: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn encode_trash_path(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for b in path.bytes() {
+fn encode_trash_path_bytes(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for &b in bytes {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
                 out.push(b as char);
@@ -485,6 +535,17 @@ mod tests {
         let sub = dir.join("sub");
         let err_sub = copy_recursive(&dir, &sub).unwrap_err();
         assert_eq!(err_sub.kind(), io::ErrorKind::InvalidInput);
+
+        // Copying via a symlink pointing inside src must also be rejected
+        let sub_real = dir.join("inner");
+        fs::create_dir_all(&sub_real).unwrap();
+        let link_to_sub = tmp.join("link_to_inner");
+        std::os::unix::fs::symlink(&sub_real, &link_to_sub).unwrap();
+        let err_via_link = copy_recursive(&dir, &link_to_sub.join("nested")).unwrap_err();
+        assert_eq!(err_via_link.kind(), io::ErrorKind::InvalidInput);
+
+        // encode_trash_path_bytes must preserve raw bytes
+        assert_eq!(encode_trash_path_bytes(b"/tmp/a b\xff"), "/tmp/a%20b%FF");
 
         let _ = fs::remove_dir_all(&tmp);
     }

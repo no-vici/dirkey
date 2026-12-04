@@ -107,14 +107,19 @@ fn main() -> io::Result<()> {
         ui::render(&mut app, &mut out)?;
         out.flush()?;
 
+        let mut should_quit = false;
         match event::read()? {
             Event::Key(key) => {
                 if handle_key(&mut app, key, &mut out, &mut previewer)? {
-                    break;
+                    should_quit = true;
                 }
             }
             Event::Resize(_, _) => {}
             _ => {}
+        }
+
+        if should_quit {
+            break;
         }
 
         // Drain queued key-repeat events before re-rendering to prevent lag on long lists
@@ -122,12 +127,17 @@ fn main() -> io::Result<()> {
             match event::read()? {
                 Event::Key(key) => {
                     if handle_key(&mut app, key, &mut out, &mut previewer)? {
-                        return finish_picker(&app, picker_output);
+                        should_quit = true;
+                        break;
                     }
                 }
                 Event::Resize(_, _) => {}
                 _ => {}
             }
+        }
+
+        if should_quit {
+            break;
         }
     }
 
@@ -160,7 +170,7 @@ fn finish_picker(app: &App, picker_output: Option<String>) -> io::Result<()> {
                 stdout.write_all(&buf)?;
                 stdout.flush()?;
             } else {
-                let _ = fs::write(target, buf);
+                fs::write(target, buf)?;
             }
         }
     }
@@ -506,6 +516,23 @@ fn handle_key(
             }
             Ok(false)
         }
+        InputMode::SelectionView => {
+            match key.code {
+                KeyCode::Char('q') | KeyCode::Char('V') | KeyCode::Esc => {
+                    app.mode = InputMode::Normal;
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if app.file_info_scroll + 1 < app.file_info_lines.len() {
+                        app.file_info_scroll += 1;
+                    }
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    app.file_info_scroll = app.file_info_scroll.saturating_sub(1);
+                }
+                _ => {}
+            }
+            Ok(false)
+        }
         InputMode::PluginSelect => {
             match key.code {
                 KeyCode::Esc | KeyCode::Char('q') => {
@@ -586,12 +613,16 @@ fn handle_normal(
             KeyCode::Char('l') => {
                 let tab = app.current();
                 let keep = tab.entries.get(tab.cursor).map(|e| e.path.clone());
+                tab.status_msg.clear();
                 tab.refresh();
                 if let Some(p) = keep
-                    && let Some(i) = tab.entries.iter().position(|e| e.path == p) {
-                        tab.cursor = i;
-                    }
-                tab.status_msg = "Refreshed".to_string();
+                    && let Some(i) = tab.entries.iter().position(|e| e.path == p)
+                {
+                    tab.cursor = i;
+                }
+                if !tab.status_msg.starts_with("Error:") {
+                    tab.status_msg = "Refreshed".to_string();
+                }
                 return Ok(false);
             }
             KeyCode::Char('r') => {

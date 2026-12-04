@@ -162,7 +162,10 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
     }
 
     // 3. Thanh trạng thái hoặc Prompt nhập liệu
-    if app.mode == InputMode::FileInfo && cols >= 20 && rows >= 8 {
+    if (app.mode == InputMode::FileInfo || app.mode == InputMode::SelectionView)
+        && cols >= 20
+        && rows >= 8
+    {
         let box_w = (cols.saturating_sub(12)).min(88);
         let box_h = (rows.saturating_sub(6)).min(app.file_info_lines.len() + 2).max(5);
         let start_x = ((cols - box_w) / 2) as u16;
@@ -170,11 +173,15 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         let inner_w = box_w.saturating_sub(4);
         let inner_h = box_h.saturating_sub(2);
 
-        let title = app.tabs[active_idx]
-            .entries
-            .get(cur_cursor)
-            .map(|e| e.name.as_str())
-            .unwrap_or("Info");
+        let title = if app.mode == InputMode::SelectionView {
+            "Selection"
+        } else {
+            app.tabs[active_idx]
+                .entries
+                .get(cur_cursor)
+                .map(|e| e.name.as_str())
+                .unwrap_or("Info")
+        };
         let title_clipped: String = title.chars().take(inner_w.saturating_sub(2)).collect();
         let title_len = title_clipped.chars().count();
         let top_border = format!(
@@ -314,6 +321,11 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         InputMode::FileInfo => {
             queue!(out, SetForegroundColor(Color::DarkGrey))?;
             write!(out, "q/Esc:close  Up/Down:scroll  n/j:next  p/k:prev")?;
+            queue!(out, ResetColor)?;
+        }
+        InputMode::SelectionView => {
+            queue!(out, SetForegroundColor(Color::DarkGrey))?;
+            write!(out, "q/Esc/V:close  j/k or Up/Down:scroll")?;
             queue!(out, ResetColor)?;
         }
         InputMode::PluginSelect => {

@@ -8,18 +8,17 @@ function d --description "dirkey file manager with cd-on-quit"
         return 1
     end
 
-    set -l config_dir (set -q XDG_CONFIG_HOME; and echo $XDG_CONFIG_HOME; or echo "$HOME/.config")
-    set -gx DIRKEY_LASTD "$config_dir/dirkey/.lastd"
-    rm -f "$DIRKEY_LASTD"
+    set -l tmp_lastd (mktemp)
+    set -gx DIRKEY_LASTD "$tmp_lastd"
 
     DIRKEY_LVL=1 command dirkey $argv
 
-    if test -f "$DIRKEY_LASTD"
-        set -l target (string replace -r "^cd '(.*)'\$" '$1' (cat "$DIRKEY_LASTD"))
-        set target (string replace -a "'\\''" "'" "$target")
+    if test -s "$tmp_lastd"
+        set -l target (string collect < "$tmp_lastd")
         if test -d "$target"
-            cd "$target"
+            cd -- "$target"
         end
-        rm -f "$DIRKEY_LASTD"
     end
+    rm -f -- "$tmp_lastd"
+    set -e DIRKEY_LASTD
 end

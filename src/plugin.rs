@@ -142,11 +142,20 @@ pub fn execute_plugin(
     terminal::enable_raw_mode()?;
     execute!(out, EnterAlternateScreen, Hide)?;
 
-    // Unblock reader ONLY if it hasn't finished yet (e.g., plugin never opened the pipe)
+    // Unblock reader with O_NONBLOCK so open() never hangs even if reader already exited
+    use std::os::unix::fs::OpenOptionsExt;
+    #[cfg(target_os = "macos")]
+    const O_NONBLOCK: i32 = 0x0004;
+    #[cfg(not(target_os = "macos"))]
+    const O_NONBLOCK: i32 = 0o4000;
     if !reader_done.load(Ordering::Acquire)
-        && let Ok(w) = fs::OpenOptions::new().write(true).open(&pipe_file) {
-            drop(w);
-        }
+        && let Ok(w) = fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(O_NONBLOCK)
+            .open(&pipe_file)
+    {
+        drop(w);
+    }
     let data = reader.join().unwrap_or_default();
 
     let mut target_dir = None;

@@ -38,7 +38,7 @@ jobs:
         run: |
           mkdir -p dist
           cp target/${{ matrix.target }}/release/dirkey dist/
-          cp scripts/dirkey-cd.sh README.md LICENSE dist/
+          cp scripts/dirkey-cd.sh scripts/dirkey-cd.fish README.md LICENSE dist/
           tar -czf ${{ matrix.archive }} -C dist .
 
       - name: Upload release asset
@@ -69,7 +69,7 @@ jobs:
 
       - name: Package binary
         run: |
-          cp scripts/dirkey-cd.sh README.md LICENSE dist/
+          cp scripts/dirkey-cd.sh scripts/dirkey-cd.fish README.md LICENSE dist/
           tar -czf dirkey-macos-universal.tar.gz -C dist .
 
       - name: Upload release asset

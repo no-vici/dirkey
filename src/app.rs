@@ -28,6 +28,7 @@ pub enum InputMode {
     OpenWithType,
     ArchiveAction,
     FileInfo,
+    SelectionView,
     PluginSelect,
 }
 
@@ -177,7 +178,7 @@ pub struct App {
     pub plugin_cursor: usize,
     pub plugin_scroll: usize,
     pub mark_dir: Option<PathBuf>,
-    pub select_anchor: Option<usize>,
+    pub select_anchor: Option<(usize, PathBuf, usize)>,
     pub print_nul: bool,
 }
 
@@ -223,7 +224,7 @@ impl App {
     pub fn toggle_select(&mut self) {
         let tab = &mut self.tabs[self.active_tab];
         if let Some(item) = tab.entries.get(tab.cursor).cloned() {
-            self.select_anchor = Some(tab.cursor);
+            self.select_anchor = Some((self.active_tab, tab.current_dir.clone(), tab.cursor));
             if !self.selection.remove(&item.path) {
                 self.selection.insert(item.path);
             }
@@ -236,8 +237,13 @@ impl App {
         if tab.entries.is_empty() {
             return;
         }
-        let start = self.select_anchor.unwrap_or(0).min(tab.cursor);
-        let end = self.select_anchor.unwrap_or(0).max(tab.cursor);
+        let anchor_idx = match &self.select_anchor {
+            Some((t, dir, idx)) if *t == self.active_tab && *dir == tab.current_dir => *idx,
+            _ => tab.cursor,
+        };
+        let len = tab.entries.len();
+        let start = anchor_idx.min(tab.cursor).min(len - 1);
+        let end = anchor_idx.max(tab.cursor).min(len - 1);
         for item in &tab.entries[start..=end] {
             self.selection.insert(item.path.clone());
         }
@@ -256,7 +262,7 @@ impl App {
             lines.push("(Selection is empty)".to_string());
         }
         self.file_info_lines = lines;
-        self.mode = InputMode::FileInfo;
+        self.mode = InputMode::SelectionView;
     }
 
     pub fn enter_or_open(&mut self, out: &mut BufWriter<io::Stdout>) -> io::Result<()> {
@@ -452,13 +458,14 @@ impl App {
             };
 
             match res {
-                Ok(_) => success_count += 1,
+                Ok(_) => {
+                    if is_move {
+                        self.selection.remove(src);
+                    }
+                    success_count += 1;
+                }
                 Err(e) => error_msg = Some(format!("Failed {}: {}", file_name.to_string_lossy(), e)),
             }
-        }
-
-        if is_move && error_msg.is_none() {
-            self.selection.clear();
         }
 
         self.refresh_all_tabs();
@@ -678,14 +685,10 @@ impl App {
         let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
         for (old_path, new_name) in targets.iter().zip(new_names.iter()) {
             if let Some(old_name) = old_path.file_name().and_then(|n| n.to_str())
-                && old_name != new_name {
-                    let dst = old_path.with_file_name(new_name);
-                    if fs::symlink_metadata(&dst).is_ok() && !targets.contains(&dst) {
-                        self.current().status_msg = format!("Batch rename aborted: '{}' exists", new_name);
-                        return Ok(());
-                    }
-                    pairs.push((old_path.clone(), dst));
-                }
+                && old_name != new_name
+            {
+                pairs.push((old_path.clone(), old_path.with_file_name(new_name)));
+            }
         }
 
         if pairs.is_empty() {
@@ -693,10 +696,29 @@ impl App {
             return Ok(());
         }
 
+        // Check full destination paths: no duplicate dst, and no existing dst unless it is also a source being moved away
+        let moving_srcs: HashSet<PathBuf> = pairs.iter().map(|(s, _)| s.clone()).collect();
+        let mut seen_dsts = HashSet::new();
+        for (_, dst) in &pairs {
+            if !seen_dsts.insert(dst.clone()) {
+                self.current().status_msg = format!("Batch rename aborted: duplicate '{}'", dst.display());
+                return Ok(());
+            }
+            if fs::symlink_metadata(dst).is_ok() && !moving_srcs.contains(dst) {
+                self.current().status_msg = format!("Batch rename aborted: '{}' already exists", dst.display());
+                return Ok(());
+            }
+        }
+
         let pid = std::process::id();
         let mut staged: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
         for (idx, (src, dst)) in pairs.into_iter().enumerate() {
-            let tmp_path = src.with_file_name(format!(".dirkey_tmp_{}_{}", pid, idx));
+            let mut n = 0usize;
+            let mut tmp_path = src.with_file_name(format!(".dirkey_tmp_{}_{}_{}", pid, idx, n));
+            while fs::symlink_metadata(&tmp_path).is_ok() {
+                n += 1;
+                tmp_path = src.with_file_name(format!(".dirkey_tmp_{}_{}_{}", pid, idx, n));
+            }
             if let Err(e) = fs::rename(&src, &tmp_path) {
                 for (orig, tmp, _) in staged {
                     let _ = fs::rename(&tmp, &orig);
@@ -709,14 +731,23 @@ impl App {
         }
 
         let mut renamed = 0usize;
+        let mut last_err: Option<String> = None;
         for (orig, tmp_path, dst) in staged {
-            if fs::rename(&tmp_path, &dst).is_ok() {
-                self.selection.remove(&orig);
-                renamed += 1;
+            match fs::rename(&tmp_path, &dst) {
+                Ok(_) => {
+                    self.selection.remove(&orig);
+                    renamed += 1;
+                }
+                Err(e) => {
+                    last_err = Some(format!("{} (left at {})", e, tmp_path.display()));
+                }
             }
         }
         self.refresh_all_tabs();
-        self.current().status_msg = format!("Batch renamed {} item(s)", renamed);
+        self.current().status_msg = match last_err {
+            Some(err) => format!("Renamed {}, error: {}", renamed, err),
+            None => format!("Batch renamed {} item(s)", renamed),
+        };
         Ok(())
     }
     pub fn add_bookmark(&mut self, key: char) {
