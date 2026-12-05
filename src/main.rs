@@ -482,6 +482,8 @@ fn handle_key(
                             .spawn();
                     }
                     KeyCode::Char('x') => {
+                        let _ = execute!(out, Show, LeaveAlternateScreen);
+                        let _ = terminal::disable_raw_mode();
                         let res = if name.ends_with(".zip") {
                             std::process::Command::new("unzip").arg("-q").arg(&item.path).current_dir(&dir).status()
                         } else if name.ends_with(".7z") {
@@ -491,6 +493,8 @@ fn handle_key(
                         } else {
                             std::process::Command::new("tar").arg("-xf").arg(&item.path).current_dir(&dir).status()
                         };
+                        let _ = terminal::enable_raw_mode();
+                        let _ = execute!(out, EnterAlternateScreen, Hide);
                         app.refresh_all_tabs();
                         app.current().status_msg = match res {
                             Ok(s) if s.success() => format!("Extracted: {}", item.name),

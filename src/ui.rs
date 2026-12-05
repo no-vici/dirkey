@@ -405,3 +405,9 @@ fn extension_color(name: &str) -> Option<Color> {
         _ => None,
     }
 }
+
+fn sanitize_display(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
