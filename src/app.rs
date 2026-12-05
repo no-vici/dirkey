@@ -54,6 +54,7 @@ pub struct TabContext {
     pub detail_mode: bool,
     pub disk_usage: bool,
     pub size_cache: HashMap<PathBuf, u64>,
+    pub dir_history: HashMap<PathBuf, PathBuf>,
     pub sort_mode: SortMode,
     pub sort_reverse: bool,
     pub filter_query: String,
@@ -130,13 +131,23 @@ impl TabContext {
         if self.filter_query.is_empty() {
             self.entries = self.all_entries.clone();
         } else {
-            let q = self.filter_query.to_lowercase();
-            self.entries = self
-                .all_entries
-                .iter()
-                .filter(|item| item.name.to_lowercase().contains(&q))
-                .cloned()
-                .collect();
+            let has_upper = self.filter_query.chars().any(|c| c.is_uppercase());
+            if has_upper {
+                self.entries = self
+                    .all_entries
+                    .iter()
+                    .filter(|item| item.name.contains(&self.filter_query))
+                    .cloned()
+                    .collect();
+            } else {
+                let q = self.filter_query.to_lowercase();
+                self.entries = self
+                    .all_entries
+                    .iter()
+                    .filter(|item| item.name.to_lowercase().contains(&q))
+                    .cloned()
+                    .collect();
+            }
         }
 
         if self.cursor >= self.entries.len() {
@@ -157,8 +168,24 @@ impl TabContext {
         }
     }
 
+    pub fn save_dir_cursor(&mut self) {
+        if let Some(item) = self.entries.get(self.cursor) {
+            self.dir_history
+                .insert(self.current_dir.clone(), item.path.clone());
+        }
+    }
+
+    pub fn restore_dir_cursor(&mut self) {
+        if let Some(saved) = self.dir_history.get(&self.current_dir).cloned()
+            && let Some(pos) = self.entries.iter().position(|e| e.path == saved)
+        {
+            self.cursor = pos;
+        }
+    }
+
     pub fn go_parent(&mut self) {
         if let Some(parent) = self.current_dir.parent() {
+            self.save_dir_cursor();
             let old_dir = self.current_dir.clone();
             self.prev_dir = Some(old_dir.clone());
             self.current_dir = parent.to_path_buf();
@@ -305,6 +332,7 @@ impl App {
 
         if item.is_dir {
             let tab = self.current();
+            tab.save_dir_cursor();
             tab.prev_dir = Some(tab.current_dir.clone());
             tab.current_dir = item.path;
             tab.filter_query.clear();
@@ -312,6 +340,7 @@ impl App {
             tab.cursor = 0;
             tab.scroll_offset = 0;
             tab.refresh();
+            tab.restore_dir_cursor();
         } else if is_archive(&item.path) {
             self.mode = InputMode::ArchiveAction;
         } else if is_non_text_file(&item.path) {

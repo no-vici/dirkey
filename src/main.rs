@@ -96,6 +96,9 @@ fn main() -> io::Result<()> {
     app.picker_output = picker_output.clone();
     app.print_nul = print_nul;
     let mut previewer: Option<preview::Previewer> = None;
+    let mut last_dir_mtime = fs::metadata(&app.tabs[app.active_tab].current_dir)
+        .and_then(|m| m.modified())
+        .ok();
 
     loop {
         if let Some(prev) = &mut previewer {
@@ -106,6 +109,23 @@ fn main() -> io::Result<()> {
         }
         ui::render(&mut app, &mut out)?;
         out.flush()?;
+
+        if !event::poll(std::time::Duration::from_millis(500))? {
+            let cur_dir = app.tabs[app.active_tab].current_dir.clone();
+            let cur_mtime = fs::metadata(&cur_dir).and_then(|m| m.modified()).ok();
+            if cur_mtime != last_dir_mtime {
+                last_dir_mtime = cur_mtime;
+                let tab = app.current();
+                let keep = tab.entries.get(tab.cursor).map(|e| e.path.clone());
+                tab.refresh();
+                if let Some(p) = keep
+                    && let Some(i) = tab.entries.iter().position(|e| e.path == p)
+                {
+                    tab.cursor = i;
+                }
+            }
+            continue;
+        }
 
         let mut should_quit = false;
         match event::read()? {
