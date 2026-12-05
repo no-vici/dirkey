@@ -146,7 +146,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
                 let perm = crate::fs_ops::format_mode(item.mode, item.is_dir, item.is_symlink);
                 let mtime = crate::fs_ops::format_mtime(item.modified);
                 let meta_col = format!("{} {} {}", perm, mtime, sz);
-                let name_part = format!("{}{} {}{}", cursor_char, mark, item.name, suffix);
+                let name_part = format!("{}{} {}{}", cursor_char, mark, sanitize_display(&item.name), suffix);
                 let avail = cols.saturating_sub(meta_col.len() + 1);
                 let clipped_name: String = name_part.chars().take(avail).collect();
                 let pad = avail.saturating_sub(clipped_name.chars().count());
