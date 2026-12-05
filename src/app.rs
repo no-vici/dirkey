@@ -84,6 +84,7 @@ impl TabContext {
             detail_mode,
             disk_usage: false,
             size_cache: HashMap::new(),
+            dir_history: HashMap::new(),
             sort_mode,
             sort_reverse,
             filter_query: String::new(),
@@ -184,11 +185,11 @@ impl TabContext {
     }
 
     pub fn go_parent(&mut self) {
-        if let Some(parent) = self.current_dir.parent() {
+        if let Some(parent) = self.current_dir.parent().map(|p| p.to_path_buf()) {
             self.save_dir_cursor();
             let old_dir = self.current_dir.clone();
             self.prev_dir = Some(old_dir.clone());
-            self.current_dir = parent.to_path_buf();
+            self.current_dir = parent;
             self.filter_query.clear();
             self.status_msg.clear();
             self.cursor = 0;
