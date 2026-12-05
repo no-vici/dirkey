@@ -2,7 +2,9 @@
 # Source this file in your ~/.bashrc or ~/.zshrc:
 #   source /usr/share/dirkey/dirkey-cd.sh
 
-n() {
+unalias d 2>/dev/null || true
+
+d() {
     # Block nesting of dirkey in subshells
     if [ -n "$DIRKEY_LVL" ] && [ "$DIRKEY_LVL" -ge 1 ]; then
         echo "dirkey is already running"
