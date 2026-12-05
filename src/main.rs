@@ -72,11 +72,14 @@ fn main() -> io::Result<()> {
     let mut picker_output: Option<String> = None;
     let mut start_dir_arg: Option<PathBuf> = None;
     let mut print_nul = false;
+    let mut type_to_nav = false;
     while let Some(arg) = args.next() {
         if arg == "-p" {
             picker_output = Some(args.next().unwrap_or_else(|| "-".to_string()));
         } else if arg == "--print0" {
             print_nul = true;
+        } else if arg == "-n" {
+            type_to_nav = true;
         } else {
             let p = PathBuf::from(&arg);
             if p.is_dir() {
@@ -95,6 +98,10 @@ fn main() -> io::Result<()> {
     let mut app = App::new(start_dir);
     app.picker_output = picker_output.clone();
     app.print_nul = print_nul;
+    app.type_to_nav = type_to_nav;
+    if type_to_nav {
+        app.mode = InputMode::Filter;
+    }
     let mut previewer: Option<preview::Previewer> = None;
     let mut last_dir_mtime = fs::metadata(&app.tabs[app.active_tab].current_dir)
         .and_then(|m| m.modified())
@@ -207,22 +214,63 @@ fn handle_key(
     match app.mode {
         InputMode::Normal => handle_normal(app, key, out, previewer),
         InputMode::Filter => {
+            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('n') {
+                app.type_to_nav = false;
+                app.mode = InputMode::Normal;
+                app.current().status_msg = "Type-to-nav: OFF".to_string();
+                return Ok(false);
+            }
+            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('g') {
+                let dir = app.tabs[app.active_tab].current_dir.clone();
+                write_lastd(&dir);
+                return Ok(true);
+            }
             match key.code {
                 KeyCode::Esc => {
-                    app.mode = InputMode::Normal;
                     app.current().filter_query.clear();
                     app.current().apply_filter();
+                    if !app.type_to_nav {
+                        app.mode = InputMode::Normal;
+                    }
                 }
                 KeyCode::Enter => {
-                    app.mode = InputMode::Normal;
+                    if app.type_to_nav {
+                        app.enter_or_open(out)?;
+                    } else {
+                        app.mode = InputMode::Normal;
+                    }
+                }
+                KeyCode::Up => app.current().move_up(),
+                KeyCode::Down => app.current().move_down(),
+                KeyCode::Left => {
+                    if app.type_to_nav {
+                        app.current().go_parent();
+                    }
+                }
+                KeyCode::Right => {
+                    if app.type_to_nav {
+                        app.enter_or_open(out)?;
+                    }
                 }
                 KeyCode::Backspace => {
-                    app.current().filter_query.pop();
-                    app.current().apply_filter();
+                    if app.current().filter_query.is_empty() {
+                        if app.type_to_nav {
+                            app.current().go_parent();
+                        }
+                    } else {
+                        app.current().filter_query.pop();
+                        app.current().apply_filter();
+                    }
                 }
-                KeyCode::Char(c) => {
+                KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                     app.current().filter_query.push(c);
                     app.current().apply_filter();
+                    if app.type_to_nav {
+                        let tab = &app.tabs[app.active_tab];
+                        if tab.entries.len() == 1 && tab.entries[0].is_dir {
+                            app.enter_or_open(out)?;
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -676,6 +724,16 @@ fn handle_normal(
                 }
                 if !tab.status_msg.starts_with("Error:") {
                     tab.status_msg = "Refreshed".to_string();
+                }
+                return Ok(false);
+            }
+            KeyCode::Char('n') => {
+                app.type_to_nav = !app.type_to_nav;
+                if app.type_to_nav {
+                    app.mode = InputMode::Filter;
+                    app.current().status_msg = "Type-to-nav: ON".to_string();
+                } else {
+                    app.current().status_msg = "Type-to-nav: OFF".to_string();
                 }
                 return Ok(false);
             }

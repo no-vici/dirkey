@@ -236,6 +236,7 @@ pub struct App {
     pub mark_dir: Option<PathBuf>,
     pub select_anchor: Option<(usize, PathBuf, usize)>,
     pub print_nul: bool,
+    pub type_to_nav: bool,
 }
 
 impl App {
@@ -268,6 +269,7 @@ impl App {
             mark_dir: None,
             select_anchor: None,
             print_nul: false,
+            type_to_nav: false,
         }
     }
 
