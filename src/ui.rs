@@ -249,9 +249,11 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
         }
         InputMode::Rename => {
             queue!(out, SetForegroundColor(Color::Yellow), SetAttribute(Attribute::Bold))?;
-            let line = format!("Rename to: {}", app.input_buffer);
+            let prefix = "Rename to: ";
+            let line = format!("{}{}", prefix, app.input_buffer);
             let clipped: String = line.chars().take(cols).collect();
-            text_cursor_x = Some(clipped.chars().count() as u16);
+            let cur = prefix.chars().count() + app.input_cursor.min(app.input_buffer.chars().count());
+            text_cursor_x = Some(cur.min(cols.saturating_sub(1)) as u16);
             write!(out, "{}", clipped)?;
             queue!(out, ResetColor, SetAttribute(Attribute::Reset))?;
         }

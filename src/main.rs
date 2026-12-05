@@ -258,14 +258,11 @@ fn handle_key(
             match key.code {
                 KeyCode::Esc => {
                     app.input_buffer.clear();
+                    app.input_cursor = 0;
                     app.mode = InputMode::Normal;
                 }
                 KeyCode::Enter => app.rename_current_item(),
-                KeyCode::Backspace => {
-                    app.input_buffer.pop();
-                }
-                KeyCode::Char(c) => app.input_buffer.push(c),
-                _ => {}
+                code => handle_text_edit(&mut app.input_buffer, &mut app.input_cursor, code),
             }
             Ok(false)
         }
@@ -947,6 +944,7 @@ fn handle_normal(
                 .get(app.tabs[app.active_tab].cursor)
                 .cloned()
             {
+                app.input_cursor = item.name.chars().count();
                 app.input_buffer = item.name;
                 app.mode = InputMode::Rename;
             }
@@ -976,4 +974,50 @@ fn handle_normal(
     }
 
     Ok(false)
+}
+
+fn handle_text_edit(buf: &mut String, cursor: &mut usize, code: KeyCode) {
+    let char_len = buf.chars().count();
+    *cursor = (*cursor).min(char_len);
+    match code {
+        KeyCode::Left => *cursor = cursor.saturating_sub(1),
+        KeyCode::Right => {
+            if *cursor < char_len {
+                *cursor += 1;
+            }
+        }
+        KeyCode::Home => *cursor = 0,
+        KeyCode::End => *cursor = char_len,
+        KeyCode::Backspace => {
+            if *cursor > 0 {
+                let byte_idx = buf
+                    .char_indices()
+                    .nth(*cursor - 1)
+                    .map(|(i, _)| i)
+                    .unwrap_or(buf.len());
+                buf.remove(byte_idx);
+                *cursor -= 1;
+            }
+        }
+        KeyCode::Delete => {
+            if *cursor < char_len {
+                let byte_idx = buf
+                    .char_indices()
+                    .nth(*cursor)
+                    .map(|(i, _)| i)
+                    .unwrap_or(buf.len());
+                buf.remove(byte_idx);
+            }
+        }
+        KeyCode::Char(c) => {
+            let byte_idx = buf
+                .char_indices()
+                .nth(*cursor)
+                .map(|(i, _)| i)
+                .unwrap_or(buf.len());
+            buf.insert(byte_idx, c);
+            *cursor += 1;
+        }
+        _ => {}
+    }
 }
