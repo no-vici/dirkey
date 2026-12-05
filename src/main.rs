@@ -227,10 +227,16 @@ fn handle_key(
             }
             match key.code {
                 KeyCode::Esc => {
-                    app.current().filter_query.clear();
-                    app.current().apply_filter();
-                    if !app.type_to_nav {
+                    if !app.current().filter_query.is_empty() {
+                        app.current().filter_query.clear();
+                        app.current().apply_filter();
+                        if !app.type_to_nav {
+                            app.mode = InputMode::Normal;
+                        }
+                    } else {
+                        app.type_to_nav = false;
                         app.mode = InputMode::Normal;
+                        app.current().status_msg = "Type-to-nav: OFF".to_string();
                     }
                 }
                 KeyCode::Enter => {
