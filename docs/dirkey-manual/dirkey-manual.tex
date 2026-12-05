@@ -214,6 +214,7 @@ release binary and install it to \type{/usr/local/bin/dirkey} along with
   \item \type{\$EDITOR}: external editor used when opening files (defaults to \type{vi}).
   \item \type{\$DIRKEY_LASTD}: path where \keystroke{Q} / \keycombo{Ctrl+g} writes the \type{cd} command.
   \item \type{\$XDG_CONFIG_HOME/dirkey/plugins}: directory for executable plugins.
+  \item \type{DIRKEY_DETAIL=1}, \type{DIRKEY_HIDDEN=1}, \type{DIRKEY_SORT=name|time|size|ext}, \type{DIRKEY_REVERSE=1}: startup defaults.
 \stopitemize
 
 \section{Quick Reference}
@@ -231,7 +232,7 @@ release binary and install it to \type{/usr/local/bin/dirkey} along with
 \NC \keystroke{t} / \keystroke{z} \NC Cycle sort mode / Reverse sort \NC\NR
 \NC \keystroke{b} / \keystroke{B} / \keystroke{m} / \keystroke{'} \NC Bookmarks / Add bookmark / Set mark / Jump to mark \NC\NR
 \NC \keystroke{;} / \keystroke{?} \NC Plugin menu / Keybinding help popup \NC\NR
-\NC \keystroke{/} \NC Live filter (\keystroke{Enter} keep, \keystroke{Esc} clear) \NC\NR
+\NC \keystroke{/} / \keycombo{Ctrl+n} \NC Live filter / Toggle type-to-nav (\type{-n}) \NC\NR
 \NC \keystroke{Space} / \keystroke{M} / \keystroke{V} \NC Toggle select / Range select / View selection \NC\NR
 \NC \keystroke{a} / \keystroke{A} / \keycombo{Ctrl+a} \NC Select all / Invert / Clear selection \NC\NR
 \NC \keystroke{y} / \keycombo{Ctrl+l} \NC Yank path(s) to clipboard / Manual refresh \NC\NR
