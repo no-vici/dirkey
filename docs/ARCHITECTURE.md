@@ -1,80 +1,74 @@
-# Dirkey Architecture & Design Decisions
+# Dirkey Architecture & Design Guide (Beginner-Friendly)
 
-This document explains the internal architecture of `dirkey`, why each technical option was chosen, and the resulting advantages and limitations.
+This guide explains how `dirkey` works under the hood, what the technical terms mean, and why each design choice was made.
 
 ---
 
-## 1. Module Structure
+## 1. Terminology (Plain-English Glossary)
 
-```
+- **TUI (Text User Interface)**: A visual interface drawn inside a terminal window using text, colors, and box characters—no mouse or GUI window toolkit required.
+- **Raw Mode**: Normally, a terminal waits for you to press `Enter` before sending your keystrokes to a program. In *raw mode*, `dirkey` receives every single key press (`j`, `k`, `/`, `Esc`) immediately.
+- **Alternate Screen**: A separate, temporary terminal screen buffer. When `dirkey` exits, it switches back to your normal shell screen so your previous terminal history is untouched.
+- **Symlink (Symbolic Link)**: A shortcut file that points to another file or folder. A *broken symlink* points to a target that no longer exists.
+- **FIFO (Named Pipe)**: A special file on Linux/macOS that acts like a one-way tunnel between two programs: one writes paths in, the other reads them out in real time.
+- **Atomic Operation**: An "all-or-nothing" action (like `create_new` or `rename`) that cannot be half-completed or hijacked by another program in the middle.
+- **Race Condition**: A bug where two programs try to touch the same file at the same time, causing unexpected overwrites or crashes.
+- **EXDEV (Cross-Device Error)**: Moving (`rename`) a file across two different drives/partitions (e.g. SSD to USB) fails with `EXDEV`, so `dirkey` falls back to copying the file and then deleting the original.
+- **`mtime` (Modification Time)**: The timestamp of the last time a file or folder was changed.
+- **Smart Case**: Searching in lowercase (`abc`) matches both `abc` and `Abc`; typing any uppercase letter (`Abc`) switches to exact case matching.
+- **`mktemp`**: A system command/pattern that creates a unique, private temporary file so two running instances of `dirkey` never collide.
+
+---
+
+## 2. How the Code Is Organized (`src/`)
+
+```text
 src/
-├── main.rs      # CLI args (-p, --print0), TerminalGuard, event loop, key dispatch
-├── app.rs       # App & TabContext state, selection, bookmarks, batch_rename, file ops
-├── ui.rs        # Synchronized TUI rendering, detail/disk-usage bars, popups, blinking cursor
-├── fs_ops.rs    # Directory reading, natural sort, atomic copy, FreeDesktop Trash, du
-├── plugin.rs    # nnn-compatible plugin discovery & FIFO (NNN_PIPE) execution
-└── preview.rs   # Live previewer (P) via FIFO + WezTerm / Foot / tmux auto-split
+├── main.rs      # Starts the app, reads keyboard events, and routes keys to actions
+├── app.rs       # Holds app state (tabs, cursor, selection, bookmarks, copy/move/rename)
+├── ui.rs        # Draws the screen (tabs, file list, bars, popups, blinking cursor)
+├── fs_ops.rs    # Talks to the filesystem (read dir, natural sort, safe copy, Trash)
+├── plugin.rs    # Runs external nnn-compatible plugins via a real FIFO pipe
+└── preview.rs   # Opens a side pane (WezTerm/Foot/tmux) for live file previews (P)
 ```
 
 ---
 
-## 2. Core Design Choices, Advantages & Limitations
+## 3. Design Choices: Why `dirkey` Works This Way
 
-### 2.1 Minimal Dependencies (`crossterm` only, no `tokio` / `ratatui`)
-- **Choice**: Use `crossterm` directly with `BufWriter<Stdout>` and `std::thread` for background I/O.
-- **Advantages**:
-  - Release binary stays tiny (~400–600 KB) with fast cold compile times.
-  - Startup time under 10 ms and minimal resident memory (< 5 MB).
-- **Limitations**:
-  - Layout math (borders, column alignment, scrolling) is maintained manually in `ui.rs`.
-  - No built-in widget library for complex multi-pane layouts.
+### 3.1 Only One Dependency (`crossterm`)
+- **What we chose**: Build the entire UI directly on top of `crossterm` instead of heavy frameworks like `tokio` or `ratatui`.
+- **Why**: Keeps the binary tiny (~500 KB), startup instant (< 10 ms), and memory usage under 5 MB.
+- **Trade-off**: We calculate borders, padding, and scrolling ourselves in `ui.rs`.
 
-### 2.2 Event Loop: Queued Key-Repeat Draining + Synchronized Output
-- **Choice**: Drain pending `event::poll(Duration::ZERO)` events before calling `ui::render()`, and wrap frames in `BeginSynchronizedUpdate` / `EndSynchronizedUpdate`.
-- **Advantages**:
-  - Prevents key-repeat lag when holding `j`/`k` on directories with thousands of entries.
-  - Eliminates terminal flicker.
-- **Limitations**:
-  - Terminals that do not support DEC synchronized output ignore the sequence (graceful fallback, no breakage).
+### 3.2 Smooth Scrolling Without Lag
+- **What we chose**: When you hold down `j` or `k`, `dirkey` drains all queued key presses before drawing the next frame, and wraps each frame in *Synchronized Output* (`BeginSynchronizedUpdate` / `EndSynchronizedUpdate`).
+- **Why**: Prevents the screen from falling behind when scrolling through thousands of files, and stops terminal flicker.
+- **Trade-off**: Older terminals that don't support synchronized output simply ignore it and still work normally.
 
-### 2.3 Data-Safe File Operations (No-Overwrite by Default)
-- **Choice**:
-  - `copy_recursive` uses `OpenOptions::new().write(true).create_new(true)` for files and `fs::create_dir` for directories.
-  - `canonicalize_with_nonexistent` resolves the deepest existing ancestor of `dest` to block copying a directory into its own subdirectory—even through symlinks.
-  - `batch_rename` validates full destination paths and stages renames in two phases (`src -> .dirkey_tmp_* -> dst`) with rollback on failure.
-  - `paste_selection` only falls back to copy+delete on `EXDEV` (`raw_os_error == 18`, cross-device move).
-- **Advantages**:
-  - Prevents accidental silent overwrites, circular rename collisions (`a -> b`, `b -> a`), and symlink-loop recursion.
-- **Limitations**:
-  - No interactive "Overwrite / Skip / Rename" conflict dialog yet; conflicting targets are skipped with a status error.
+### 3.3 Safe File Operations (Never Overwrite by Accident)
+- **What we chose**:
+  - Copying uses `create_new(true)` so an existing file is never silently overwritten.
+  - When copying/moving (`p`/`v`) into a folder with a conflicting name, `dirkey` pauses and asks: `'o'verwrite / 'r'ename / 's'kip?`.
+  - Copying a folder checks its real parent path (`canonicalize_with_nonexistent`) so you cannot accidentally copy a folder into itself—even through a symlink.
+  - Batch rename (`R`) renames files in two steps (`old -> .dirkey_tmp -> new`) so swapping names (`a -> b` and `b -> a`) works safely.
+- **Trade-off**: Slightly more code than a naive `fs::copy`, but protects your data from accidental loss.
 
-### 2.4 FreeDesktop.org Trash Spec (3-Tier Fallback)
-- **Choice**:
-  1. System tools first: `trash-put` / `gio trash` (Linux) or `trash` (macOS).
-  2. Built-in fallback: move to `~/.local/share/Trash/files/` and atomically create `~/.local/share/Trash/info/<name>.trashinfo` with percent-encoded original bytes (`encode_trash_path_bytes`) and ISO-8601 UTC timestamp.
-  3. Parent-only `canonicalize` so symlinks record their own path rather than their target's path.
-- **Advantages**:
-  - Works out of the box even without `trash-cli`, and remains 100% compatible with `trash-restore` and GUI file managers.
-- **Limitations**:
-  - Built-in fallback uses `EXDEV` copy+delete when trashing across mount points.
+### 3.4 FreeDesktop Trash (`x` / `Ctrl+x`)
+- **What we chose**:
+  1. Try system tools first (`trash-put` / `gio trash` on Linux, `trash` on macOS).
+  2. If none are installed, move the file to `~/.local/share/Trash/files/` and write a `.trashinfo` metadata file with the original path and deletion time.
+- **Why**: Deleted files can be restored with `trash-restore` or any desktop file manager.
+- **Trade-off**: Moving to Trash across different drives uses copy+delete.
 
-### 2.5 Disk Usage Mode (`S`) with `size_cache`
-- **Choice**: Compute recursive directory sizes on demand and cache them per `TabContext` in `size_cache: HashMap<PathBuf, u64>`. Clear cache on `Ctrl+l` or mutating file operations.
-- **Advantages**:
-  - Subsequent `Space` marks, sorts, or tab switches are instant (0 ms).
-- **Limitations**:
-  - Initial scan on huge trees (e.g. `/` or `node_modules`) is synchronous and sums apparent file sizes (`metadata.len()`), not 512-byte disk blocks.
+### 3.5 Disk Usage Mode (`S`) with `size_cache`
+- **What we chose**: Calculate folder sizes when you press `S` and remember them in `size_cache` so marking files (`Space`) or switching tabs stays instant. Press `Ctrl+l` to clear the cache and recalculate.
+- **Trade-off**: The very first scan on huge folders (like `/`) pauses briefly until it finishes, and sizes are apparent byte sizes (`metadata.len()`).
 
-### 2.6 `nnn`-Compatible Plugin Bridge (`NNN_PIPE` FIFO)
-- **Choice**: Create a private `0700` temp directory per plugin run with a real `mkfifo -m 600` named pipe. Spawn a concurrent reader thread and unblock with `O_NONBLOCK` on exit.
-- **Advantages**:
-  - Plugins that check `[ -p "$NNN_PIPE" ]` (like `autojump`, `fzcd`) work without hanging.
-- **Limitations**:
-  - Currently parses `0c` (change directory) messages; `0o` (open) and `0p` (populate selection) are not yet wired.
+### 3.6 Zero-Config Customization (Environment Variables)
+- **What we chose**: Instead of a TOML/YAML/Lua config parser, `dirkey` reads simple environment variables: `DIRKEY_DETAIL=1`, `DIRKEY_HIDDEN=1`, `DIRKEY_SORT=time`, `DIRKEY_REVERSE=1`, `NNN_BMS`/`DIRKEY_BMS`, and `$EDITOR`.
+- **Why**: Zero startup overhead and zero extra dependencies.
 
-### 2.7 `cd`-on-Quit (`DIRKEY_LASTD`)
-- **Choice**: Write the raw directory path (never shell code) to a per-session `mktemp` file pointed to by `$DIRKEY_LASTD`. Shell wrappers (`scripts/dirkey-cd.sh`, `scripts/dirkey-cd.fish`) read the path and `cd -- "$target"`.
-- **Advantages**:
-  - Eliminates shell injection risks and concurrent-session collisions.
-- **Limitations**:
-  - Requires sourcing the shell wrapper (`n` or `d`) for `cd`-on-quit to affect the parent shell.
+### 3.7 Safe `cd`-on-Quit (`Q` / `Ctrl+g`)
+- **What we chose**: `dirkey` writes only the raw folder path to a private `mktemp` file (`$DIRKEY_LASTD`). The shell wrapper (`scripts/dirkey-cd.sh` or `scripts/dirkey-cd.fish`) reads that path and runs `cd -- "$target"`.
+- **Why**: Never executes file contents as shell code, preventing injection bugs and collisions between multiple open terminals.
