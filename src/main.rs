@@ -7,7 +7,7 @@ mod ui;
 use app::{App, InputMode, NewItemKind, MAX_TABS};
 use crossterm::{
     cursor::{Hide, Show},
-    event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
+    event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     execute,
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -136,7 +136,7 @@ fn main() -> io::Result<()> {
 
         let mut should_quit = false;
         match event::read()? {
-            Event::Key(key) => {
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
                 if handle_key(&mut app, key, &mut out, &mut previewer)? {
                     should_quit = true;
                 }
@@ -152,7 +152,7 @@ fn main() -> io::Result<()> {
         // Drain queued key-repeat events before re-rendering to prevent lag on long lists
         while event::poll(std::time::Duration::ZERO)? {
             match event::read()? {
-                Event::Key(key) => {
+                Event::Key(key) if key.kind == KeyEventKind::Press => {
                     if handle_key(&mut app, key, &mut out, &mut previewer)? {
                         should_quit = true;
                         break;
@@ -752,16 +752,8 @@ fn handle_normal(
     }
 
     match key.code {
-        KeyCode::Char('q') => {
-            let active_count = app.tabs.iter().filter(|t| t.active).count();
-            if active_count > 1 {
-                app.tabs[app.active_tab].active = false;
-                if let Some(next_idx) = app.tabs.iter().position(|t| t.active) {
-                    app.active_tab = next_idx;
-                }
-                return Ok(false);
-            }
-            return Ok(true);
+        KeyCode::Char('q') if key.modifiers == KeyModifiers::NONE => {
+            return Ok(app.close_active_tab());
         }
         KeyCode::Char('Q') => {
             let dir = app.tabs[app.active_tab].current_dir.clone();
@@ -770,18 +762,13 @@ fn handle_normal(
         }
         KeyCode::Char(c @ '1'..='8') => {
             let idx = (c as usize) - ('1' as usize);
-            if idx < MAX_TABS {
-                app.tabs[idx].active = true;
-                app.active_tab = idx;
-            }
+            app.switch_to_tab(idx);
         }
         KeyCode::Tab => {
-            app.active_tab = (app.active_tab + 1) % MAX_TABS;
-            app.tabs[app.active_tab].active = true;
+            app.switch_to_tab((app.active_tab + 1) % MAX_TABS);
         }
         KeyCode::BackTab => {
-            app.active_tab = (app.active_tab + MAX_TABS - 1) % MAX_TABS;
-            app.tabs[app.active_tab].active = true;
+            app.switch_to_tab((app.active_tab + MAX_TABS - 1) % MAX_TABS);
         }
         KeyCode::Char('d') => {
             let tab = app.current();

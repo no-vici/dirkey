@@ -277,6 +277,41 @@ impl App {
         &mut self.tabs[self.active_tab]
     }
 
+    /// Closes the current tab and switches to the nearest active neighbor (left first, then right).
+    /// Returns `true` if this was the last active tab (meaning the app should quit).
+    pub fn close_active_tab(&mut self) -> bool {
+        let active_count = self.tabs.iter().filter(|t| t.active).count();
+        if active_count <= 1 {
+            return true;
+        }
+
+        let closing_idx = self.active_tab;
+        let next_idx = (0..closing_idx)
+            .rev()
+            .find(|&i| self.tabs[i].active)
+            .or_else(|| ((closing_idx + 1)..MAX_TABS).find(|&i| self.tabs[i].active));
+
+        if let Some(next) = next_idx {
+            let fallback_dir = self.tabs[next].current_dir.clone();
+            self.tabs[closing_idx] = TabContext::new(fallback_dir);
+            self.active_tab = next;
+            false
+        } else {
+            true
+        }
+    }
+
+    pub fn switch_to_tab(&mut self, idx: usize) {
+        if idx < MAX_TABS {
+            if !self.tabs[idx].active {
+                let inherit_dir = self.tabs[self.active_tab].current_dir.clone();
+                self.tabs[idx] = TabContext::new(inherit_dir);
+                self.tabs[idx].active = true;
+            }
+            self.active_tab = idx;
+        }
+    }
+
     pub fn refresh_all_tabs(&mut self) {
         for tab in &mut self.tabs {
             tab.refresh();
@@ -977,4 +1012,48 @@ pub fn is_non_text_file(path: &Path) -> bool {
             | "ods"
             | "odp"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_close_tab_selects_nearest_neighbor_and_quits_on_last() {
+        let mut app = App::new(PathBuf::from("/tmp"));
+
+        assert_eq!(app.active_tab, 0);
+        assert!(app.close_active_tab());
+
+        app.switch_to_tab(2);
+        app.switch_to_tab(4);
+        assert_eq!(app.active_tab, 4);
+        assert_eq!(app.tabs.iter().filter(|t| t.active).count(), 3);
+
+        assert!(!app.close_active_tab());
+        assert_eq!(app.active_tab, 2);
+        assert!(!app.tabs[4].active);
+
+        app.switch_to_tab(0);
+        assert_eq!(app.active_tab, 0);
+        assert!(!app.close_active_tab());
+        assert_eq!(app.active_tab, 2);
+        assert!(!app.tabs[0].active);
+
+        assert!(app.close_active_tab());
+    }
+
+    #[test]
+    fn test_reopened_tab_inherits_current_directory() {
+        let mut app = App::new(PathBuf::from("/"));
+        app.switch_to_tab(1);
+        app.tabs[1].current_dir = PathBuf::from("/tmp");
+
+        assert!(!app.close_active_tab());
+        assert_eq!(app.active_tab, 0);
+        app.tabs[0].current_dir = PathBuf::from("/var");
+
+        app.switch_to_tab(1);
+        assert_eq!(app.tabs[1].current_dir, PathBuf::from("/var"));
+    }
 }

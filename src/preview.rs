@@ -2,10 +2,12 @@ use crate::plugin;
 use std::{
     env, fs,
     io::Write,
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc::{self, SyncSender},
     thread,
+    time::Duration,
 };
 
 pub struct Previewer {
@@ -41,13 +43,34 @@ impl Previewer {
         let (tx, rx) = mpsc::sync_channel::<PathBuf>(1);
         let fifo_clone = fifo_path.clone();
 
+        #[cfg(target_os = "macos")]
+        const O_NONBLOCK: i32 = 0x0004;
+        #[cfg(not(target_os = "macos"))]
+        const O_NONBLOCK: i32 = 0o4000;
+
         thread::spawn(move || {
-            if let Ok(mut file) = fs::OpenOptions::new().write(true).open(&fifo_clone) {
+            let mut opened = None;
+            for _ in 0..50 {
+                if let Ok(f) = fs::OpenOptions::new()
+                    .write(true)
+                    .custom_flags(O_NONBLOCK)
+                    .open(&fifo_clone)
+                {
+                    opened = Some(f);
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+
+            if let Some(mut file) = opened {
                 while let Ok(path) = rx.recv() {
-                    if writeln!(file, "{}", path.to_string_lossy()).is_err() {
-                        break;
+                    match writeln!(file, "{}", path.to_string_lossy()) {
+                        Ok(()) => {
+                            let _ = file.flush();
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                        Err(_) => break,
                     }
-                    let _ = file.flush();
                 }
             }
         });
