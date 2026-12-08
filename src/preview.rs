@@ -115,13 +115,15 @@ impl Drop for Previewer {
 
 fn spawn_preview_pane(plugin_path: &Path, fifo_path: &Path) -> Result<(), String> {
     if env::var_os("WEZTERM_PANE").is_some() {
-        let fifo_env = format!("NNN_FIFO={}", fifo_path.to_string_lossy());
-        let dirkey_fifo_env = format!("DIRKEY_FIFO={}", fifo_path.to_string_lossy());
+        let shell_cmd = format!(
+            "env NNN_FIFO='{}' DIRKEY_FIFO='{}' '{}'",
+            fifo_path.to_string_lossy(),
+            fifo_path.to_string_lossy(),
+            plugin_path.to_string_lossy()
+        );
         let out = Command::new("wezterm")
-            .args(["cli", "split-pane", "--right", "--percent", "50", "--", "env"])
-            .arg(fifo_env)
-            .arg(dirkey_fifo_env)
-            .arg(plugin_path)
+            .args(["cli", "split-pane", "--right", "--percent", "50", "--", "sh", "-c"])
+            .arg(&shell_cmd)
             .output()
             .map_err(|e| format!("WezTerm split failed: {}", e))?;
         if !out.status.success() {
