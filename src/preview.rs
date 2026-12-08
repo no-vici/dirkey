@@ -50,7 +50,7 @@ impl Previewer {
 
         thread::spawn(move || {
             let mut opened = None;
-            for _ in 0..50 {
+            for _ in 0..150 {
                 if let Ok(f) = fs::OpenOptions::new()
                     .write(true)
                     .custom_flags(O_NONBLOCK)
@@ -64,12 +64,18 @@ impl Previewer {
 
             if let Some(mut file) = opened {
                 while let Ok(path) = rx.recv() {
-                    match writeln!(file, "{}", path.to_string_lossy()) {
-                        Ok(()) => {
-                            let _ = file.flush();
+                    let line = format!("{}\n", path.to_string_lossy());
+                    loop {
+                        match file.write_all(line.as_bytes()) {
+                            Ok(()) => {
+                                let _ = file.flush();
+                                break;
+                            }
+                            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                                thread::sleep(Duration::from_millis(10));
+                            }
+                            Err(_) => return,
                         }
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
-                        Err(_) => break,
                     }
                 }
             }
