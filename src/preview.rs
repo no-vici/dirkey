@@ -1,4 +1,3 @@
-use crate::plugin;
 use std::{
     env, fs,
     io::Write,
@@ -19,11 +18,6 @@ pub struct Previewer {
 impl Previewer {
     /// Initialize FIFO pipe and auto-open preview pane on WezTerm / Foot / tmux.
     pub fn start(initial_path: Option<&Path>) -> Result<Self, String> {
-        let plugin_path = plugin::get_plugin_dir().join("preview-tui");
-        if !plugin_path.is_file() {
-            return Err("Missing ~/.config/dirkey/plugins/preview-tui".to_string());
-        }
-
         let fifo_path = env::temp_dir().join(format!("dirkey-fifo-{}", std::process::id()));
         let _ = fs::remove_file(&fifo_path);
 
@@ -35,7 +29,7 @@ impl Previewer {
             return Err("mkfifo returned non-zero".to_string());
         }
 
-        if let Err(e) = spawn_preview_pane(&plugin_path, &fifo_path) {
+        if let Err(e) = spawn_preview_pane(&fifo_path) {
             let _ = fs::remove_file(&fifo_path);
             return Err(e);
         }
@@ -113,17 +107,16 @@ impl Drop for Previewer {
     }
 }
 
-fn spawn_preview_pane(plugin_path: &Path, fifo_path: &Path) -> Result<(), String> {
+fn spawn_preview_pane(fifo_path: &Path) -> Result<(), String> {
+    let fifo = fifo_path.to_string_lossy();
+    let preview_cmd = format!(
+        "while IFS= read -r p; do clear; if [ -d \"$p\" ]; then ls -la --color=always \"$p\"; else case \"$p\" in *.png|*.jpg|*.jpeg|*.gif|*.webp|*.bmp) chafa \"$p\" 2>/dev/null || file \"$p\";; *) bat --color=always --style=plain \"$p\" 2>/dev/null || head -n 80 \"$p\" 2>/dev/null || file \"$p\";; esac; fi; done < '{}'",
+        fifo
+    );
     if env::var_os("WEZTERM_PANE").is_some() {
-        let shell_cmd = format!(
-            "env NNN_FIFO='{}' DIRKEY_FIFO='{}' '{}'",
-            fifo_path.to_string_lossy(),
-            fifo_path.to_string_lossy(),
-            plugin_path.to_string_lossy()
-        );
         let out = Command::new("wezterm")
             .args(["cli", "split-pane", "--right", "--percent", "50", "--", "sh", "-c"])
-            .arg(&shell_cmd)
+            .arg(&preview_cmd)
             .output()
             .map_err(|e| format!("WezTerm split failed: {}", e))?;
         if !out.status.success() {
@@ -138,10 +131,8 @@ fn spawn_preview_pane(plugin_path: &Path, fifo_path: &Path) -> Result<(), String
             .spawn();
     } else if env::var_os("TMUX").is_some() {
         Command::new("tmux")
-            .args(["split-window", "-h", "-p", "50"])
-            .arg(plugin_path)
-            .env("NNN_FIFO", fifo_path)
-            .env("DIRKEY_FIFO", fifo_path)
+            .args(["split-window", "-h", "-p", "50", "sh", "-c"])
+            .arg(&preview_cmd)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -151,10 +142,8 @@ fn spawn_preview_pane(plugin_path: &Path, fifo_path: &Path) -> Result<(), String
         || env::var_os("WAYLAND_DISPLAY").is_some()
     {
         Command::new("foot")
-            .args(["--app-id=dirkey-preview", "-e"])
-            .arg(plugin_path)
-            .env("NNN_FIFO", fifo_path)
-            .env("DIRKEY_FIFO", fifo_path)
+            .args(["--app-id=dirkey-preview", "-e", "sh", "-c"])
+            .arg(&preview_cmd)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
