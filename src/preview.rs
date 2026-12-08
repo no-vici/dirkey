@@ -109,11 +109,13 @@ impl Drop for Previewer {
 
 fn spawn_preview_pane(plugin_path: &Path, fifo_path: &Path) -> Result<(), String> {
     if env::var_os("WEZTERM_PANE").is_some() {
+        let fifo_env = format!("NNN_FIFO={}", fifo_path.to_string_lossy());
+        let dirkey_fifo_env = format!("DIRKEY_FIFO={}", fifo_path.to_string_lossy());
         Command::new("wezterm")
-            .args(["cli", "split-pane", "--right", "--percent", "50", "--"])
+            .args(["cli", "split-pane", "--right", "--percent", "50", "--", "env"])
+            .arg(fifo_env)
+            .arg(dirkey_fifo_env)
             .arg(plugin_path)
-            .env("NNN_FIFO", fifo_path)
-            .env("DIRKEY_FIFO", fifo_path)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
