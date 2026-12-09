@@ -19,6 +19,13 @@ A minimal, keyboard-first terminal file manager for Linux and macOS, inspired by
 
 ## Installation
 
+### macOS (Homebrew)
+
+```bash
+brew tap no-vici/dirkey
+brew install dirkey
+```
+
 ### Arch Linux / Manjaro (`makepkg`)
 
 ```bash
