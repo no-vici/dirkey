@@ -24,4 +24,5 @@ package() {
   install -Dm644 "scripts/dirkey-cd.sh" "$pkgdir/usr/share/$pkgname/dirkey-cd.sh"
   install -Dm644 "scripts/dirkey-cd.fish" "$pkgdir/usr/share/$pkgname/dirkey-cd.fish"
   install -Dm644 "README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "docs/dirkey-manual/dirkey-manual.pdf" "$pkgdir/usr/share/doc/$pkgname/dirkey-manual.pdf"
 }

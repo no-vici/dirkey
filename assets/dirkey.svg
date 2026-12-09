@@ -1,14 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <!-- Minimalist folder -->
-  <path d="M12 30c0-4.4 3.6-8 8-8h30l10 12h48c4.4 0 8 3.6 8 8v56c0 4.4-3.6 8-8 8H20c-4.4 0-8-3.6-8-8V30z"
-        fill="#1e293b" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>
-  <!-- Keycap outer bevel -->
-  <rect x="42" y="48" width="44" height="44" rx="7"
-        fill="#cbd5e1" stroke="#0f172a" stroke-width="3"/>
-  <!-- Keycap top face -->
-  <rect x="46" y="50" width="36" height="34" rx="5"
-        fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
-  <!-- Keycap legend -->
-  <text x="64" y="74" text-anchor="middle"
-        font-family="monospace, sans-serif" font-size="22" font-weight="bold" fill="#0f172a">d</text>
+  <!-- Outer keycap base (3D bevel) -->
+  <rect x="8" y="8" width="112" height="112" rx="22" fill="#27272a" stroke="#f59e0b" stroke-width="4"/>
+  <!-- Keycap top surface -->
+  <rect x="18" y="14" width="92" height="88" rx="14" fill="#18181b" stroke="#52525b" stroke-width="2.5"/>
+  <!-- Minimalist folder inside keycap -->
+  <path d="M32 38a5 5 0 0 1 5-5h17l7 8h30a5 5 0 0 1 5 5v32a5 5 0 0 1-5 5H37a5 5 0 0 1-5-5V38z" fill="none" stroke="#e4e4e7" stroke-width="3.5" stroke-linejoin="round"/>
+  <!-- Folder tab / prompt accent -->
+  <line x1="42" y1="58" x2="72" y2="58" stroke="#f59e0b" stroke-width="3.5" stroke-linecap="round"/>
+  <line x1="42" y1="69" x2="60" y2="69" stroke="#a1a1aa" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Subtle keycap label -->
+  <text x="64" y="114" text-anchor="middle" font-family="monospace, sans-serif" font-size="11" font-weight="bold" fill="#f59e0b" letter-spacing="1.5">DIR</text>
 </svg>
