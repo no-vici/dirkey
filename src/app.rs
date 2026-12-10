@@ -173,14 +173,24 @@ impl TabContext {
     }
 
     pub fn move_up(&mut self) {
+        if self.entries.is_empty() {
+            return;
+        }
         if self.cursor > 0 {
             self.cursor -= 1;
+        } else {
+            self.cursor = self.entries.len() - 1;
         }
     }
 
     pub fn move_down(&mut self) {
-        if !self.entries.is_empty() && self.cursor + 1 < self.entries.len() {
+        if self.entries.is_empty() {
+            return;
+        }
+        if self.cursor + 1 < self.entries.len() {
             self.cursor += 1;
+        } else {
+            self.cursor = 0;
         }
     }
 
