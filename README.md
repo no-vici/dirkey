@@ -22,8 +22,8 @@ A minimal, keyboard-first terminal file manager for Linux and macOS, inspired by
 ### macOS (Homebrew)
 
 ```bash
-brew tap no-vici/dirkey
-brew install dirkey
+brew tap no-vici/dirkey https://github.com/no-vici/dirkey
+brew install --cask dirkey
 ```
 
 ### Arch Linux / Manjaro (`makepkg`)
@@ -37,6 +37,32 @@ cd dirkey
 ### Shell Integration (`cd`-on-quit)
 
 Add to your `~/.bashrc` or `~/.zshrc`:
+
+```bash
+# Use the `d` wrapper for cd-on-quit (Ctrl+G or Q)
+d ()
+{
+    # Block nesting of dirkey in subshells
+    [ "${DIRKEY_LVL:-0}" -eq 0 ] || {
+        echo "dirkey is already running"
+        return
+    }
+
+    export DIRKEY_LASTD="${XDG_CONFIG_HOME:-$HOME/.config}/dirkey/.lastd"
+    rm -f -- "$DIRKEY_LASTD"
+
+    DIRKEY_LVL=1 command dirkey "$@"
+
+    if [ -s "$DIRKEY_LASTD" ]; then
+        local target
+        target="$(cat "$DIRKEY_LASTD")"
+        [ -d "$target" ] && cd -- "$target"
+    fi
+    rm -f -- "$DIRKEY_LASTD" > /dev/null
+}
+```
+
+Or on Arch/Manjaro (installed via `arch-install.sh`):
 
 ```bash
 source /usr/share/dirkey/dirkey-cd.sh
