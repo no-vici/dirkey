@@ -79,22 +79,28 @@ jobs:
         with:
           files: dirkey-macos-universal.tar.gz
 
-      - name: Update Cask version and sha256
+      - name: Update Cask and Formula version and sha256
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           TAR_SHA256=$(shasum -a 256 dirkey-macos-universal.tar.gz | awk '{print $1}')
+          SRC_URL="https://github.com/no-vici/dirkey/archive/refs/tags/v${VERSION}.tar.gz"
+          SRC_SHA256=$(curl -sL "$SRC_URL" | shasum -a 256 | awk '{print $1}')
 
           git fetch origin main
           git checkout main
           if [[ -f Casks/dirkey.rb ]]; then
             sed -i '' "s/^  version \".*\"/  version \"${VERSION}\"/" Casks/dirkey.rb
             sed -i '' "s/^  sha256 \".*\"/  sha256 \"${TAR_SHA256}\"/" Casks/dirkey.rb
+          fi
+          if [[ -f Formula/dirkey.rb ]]; then
+            sed -i '' "s|^  url \".*\"|  url \"${SRC_URL}\"|" Formula/dirkey.rb
+            sed -i '' "s/^  sha256 \".*\"/  sha256 \"${SRC_SHA256}\"/" Formula/dirkey.rb
+          fi
 
-            if ! git diff --quiet Casks/dirkey.rb; then
-              git config user.name "github-actions[bot]"
-              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git add Casks/dirkey.rb
-              git commit -m "chore(cask): update dirkey to v${VERSION} [skip ci]"
-              git push origin main
-            fi
+          if ! git diff --quiet Casks/dirkey.rb Formula/dirkey.rb; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Casks/dirkey.rb Formula/dirkey.rb
+            git commit -m "chore(homebrew): update dirkey to v${VERSION} [skip ci]"
+            git push origin main
           fi
