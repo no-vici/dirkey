@@ -107,7 +107,33 @@ fn main() -> io::Result<()> {
         .and_then(|m| m.modified())
         .ok();
 
+    let (du_tx, du_rx) = std::sync::mpsc::channel::<(std::path::PathBuf, std::path::PathBuf, u64)>();
+    let mut du_in_flight: Option<std::path::PathBuf> = None;
+
     loop {
+        while let Ok((dir, path, sz)) = du_rx.try_recv() {
+            app.current().apply_disk_usage_result(&dir, path, sz);
+        }
+        if app.tabs[app.active_tab].disk_usage {
+            let cur_dir = app.tabs[app.active_tab].current_dir.clone();
+            if du_in_flight.as_ref() != Some(&cur_dir) {
+                let missing = app.tabs[app.active_tab].uncached_dirs();
+                du_in_flight = Some(cur_dir.clone());
+                if !missing.is_empty() {
+                    let tx = du_tx.clone();
+                    std::thread::spawn(move || {
+                        for p in missing {
+                            let sz = fs_ops::dir_size_bytes(&p);
+                            if tx.send((cur_dir.clone(), p, sz)).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                }
+            }
+        } else {
+            du_in_flight = None;
+        }
         if let Some(prev) = &mut previewer {
             let tab = &app.tabs[app.active_tab];
             if let Some(item) = tab.entries.get(tab.cursor) {
@@ -117,7 +143,7 @@ fn main() -> io::Result<()> {
         ui::render(&mut app, &mut out)?;
         out.flush()?;
 
-        if !event::poll(std::time::Duration::from_millis(500))? {
+        if !event::poll(std::time::Duration::from_millis(100))? {
             let cur_dir = app.tabs[app.active_tab].current_dir.clone();
             let cur_mtime = fs::metadata(&cur_dir).and_then(|m| m.modified()).ok();
             if cur_mtime != last_dir_mtime {

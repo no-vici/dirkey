@@ -101,14 +101,7 @@ impl TabContext {
                 if self.disk_usage {
                     for item in &mut items {
                         if item.is_dir {
-                            let sz = if let Some(&cached) = self.size_cache.get(&item.path) {
-                                cached
-                            } else {
-                                let computed = fs_ops::dir_size_bytes(&item.path);
-                                self.size_cache.insert(item.path.clone(), computed);
-                                computed
-                            };
-                            item.size = sz;
+                            item.size = self.size_cache.get(&item.path).copied().unwrap_or(0);
                         }
                     }
                     items.sort_by_key(|a| std::cmp::Reverse(a.size));
@@ -126,6 +119,28 @@ impl TabContext {
 
     pub fn invalidate_size_cache(&mut self) {
         self.size_cache.clear();
+    }
+
+    pub fn uncached_dirs(&self) -> Vec<PathBuf> {
+        self.all_entries
+            .iter()
+            .filter(|item| item.is_dir && !self.size_cache.contains_key(&item.path))
+            .map(|item| item.path.clone())
+            .collect()
+    }
+
+    pub fn apply_disk_usage_result(&mut self, dir: &Path, path: PathBuf, size: u64) {
+        self.size_cache.insert(path.clone(), size);
+        if self.disk_usage && self.current_dir == dir {
+            for item in &mut self.all_entries {
+                if item.path == path {
+                    item.size = size;
+                    break;
+                }
+            }
+            self.all_entries.sort_by_key(|a| std::cmp::Reverse(a.size));
+            self.apply_filter();
+        }
     }
 
     pub fn apply_filter(&mut self) {

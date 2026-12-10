@@ -154,7 +154,26 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     ia.peek().is_some().cmp(&ib.peek().is_some())
 }
 
+fn is_virtual_or_system_dir(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    if matches!(
+        s.as_ref(),
+        "/System" | "/Volumes" | "/dev" | "/proc" | "/sys" | "/private/var/vm"
+    ) {
+        return true;
+    }
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        if matches!(name, ".Trashes" | ".Spotlight-V100" | ".fseventsd") {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn dir_size_bytes(path: &Path) -> u64 {
+    if is_virtual_or_system_dir(path) {
+        return 0;
+    }
     let mut total = 0u64;
     if let Ok(entries) = fs::read_dir(path) {
         for entry in entries.flatten() {
