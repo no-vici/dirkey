@@ -1,6 +1,6 @@
 cask "dirkey" do
   version "0.2.0"
-  sha256 "478e954821d37f01d5af48ed79358d0a45ee5d934bd03103b83e37dff95d918e"
+  sha256 "357bb96ac2aa14b3c8e351c8bf2d60580a77f9b5343d57a229516925f23e46ab"
 
   url "https://github.com/no-vici/dirkey/releases/download/v#{version}/dirkey-macos-universal.tar.gz"
   name "dirkey"
