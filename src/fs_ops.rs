@@ -162,10 +162,10 @@ fn is_virtual_or_system_dir(path: &Path) -> bool {
     ) {
         return true;
     }
-    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-        if matches!(name, ".Trashes" | ".Spotlight-V100" | ".fseventsd") {
-            return true;
-        }
+    if let Some(name) = path.file_name().and_then(|n| n.to_str())
+        && matches!(name, ".Trashes" | ".Spotlight-V100" | ".fseventsd")
+    {
+        return true;
     }
     false
 }
