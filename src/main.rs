@@ -1007,6 +1007,65 @@ fn handle_normal(
             let _ = execute!(out, EnterAlternateScreen, Hide);
             app.current().refresh();
         }
+        KeyCode::Char('J') => {
+            let custom_cmd = env::var("DIRKEY_JUMP_CMD")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let is_default_jkey = custom_cmd.is_none();
+
+            let _ = execute!(out, Show, LeaveAlternateScreen);
+            let _ = terminal::disable_raw_mode();
+            let output = match custom_cmd {
+                Some(ref cmd) => std::process::Command::new("/bin/sh")
+                    .args(["-c", cmd])
+                    .stdin(std::process::Stdio::inherit())
+                    .stderr(std::process::Stdio::inherit())
+                    .output(),
+                None => std::process::Command::new("jkey")
+                    .args(["query", "-i"])
+                    .stdin(std::process::Stdio::inherit())
+                    .stderr(std::process::Stdio::inherit())
+                    .output(),
+            };
+            let _ = terminal::enable_raw_mode();
+            let _ = execute!(out, EnterAlternateScreen, Hide);
+
+            match output {
+                Ok(res) if res.status.success() => {
+                    let selected = String::from_utf8_lossy(&res.stdout).trim().to_string();
+                    if !selected.is_empty() {
+                        let dest = PathBuf::from(&selected);
+                        if dest.is_dir() {
+                            let tab = app.current();
+                            tab.prev_dir = Some(tab.current_dir.clone());
+                            tab.current_dir = dest.clone();
+                            tab.filter_query.clear();
+                            tab.cursor = 0;
+                            tab.scroll_offset = 0;
+                            tab.refresh();
+                            if is_default_jkey {
+                                let _ = std::process::Command::new("jkey")
+                                    .arg("add")
+                                    .arg(&dest)
+                                    .stdin(std::process::Stdio::null())
+                                    .stdout(std::process::Stdio::null())
+                                    .stderr(std::process::Stdio::null())
+                                    .spawn();
+                            }
+                        } else {
+                            app.current().status_msg = format!("Not a directory: {}", selected);
+                        }
+                    }
+                }
+                Ok(_) => {
+                    app.current().refresh();
+                }
+                Err(e) => {
+                    app.current().status_msg = format!("Jump failed: {}", e);
+                }
+            }
+        }
         KeyCode::Char('.') => {
             let tab = app.current();
             tab.show_hidden = !tab.show_hidden;
