@@ -172,6 +172,7 @@ Dirkey provides 8 independent tab contexts displayed in the top bar:
   \item \keystroke{o}: open the hovered item with the system opener (\type{xdg-open} / \type{open}).
   \item \keystroke{!}: spawn an interactive subshell (\type{\$SHELL}) in the current directory; type \type{exit} to return.
   \item \keystroke{:}: run a one-off shell command in the current directory (exports \type{\$dirkey} and \type{\$nnn} as the hovered filename).
+  \item \keystroke{J}: fuzzy jump to a directory using \type{jkey query -i} (or custom \type{\$DIRKEY_JUMP_CMD}).
   \item \type{dirkey -p -} (or \type{-p <file>}): launch in \bf{File Picker} mode; quitting with \keystroke{q} prints selected path(s) to \type{stdout} or writes them to \type{<file>}.
 \stopitemize
 
@@ -213,6 +214,7 @@ release binary and install it to \type{/usr/local/bin/dirkey} along with
 \startitemize
   \item \type{\$EDITOR}: external editor used when opening files (defaults to \type{vi}).
   \item \type{\$DIRKEY_LASTD}: path where \keystroke{Q} / \keycombo{Ctrl+g} writes the \type{cd} command.
+  \item \type{\$DIRKEY_JUMP_CMD}: custom command for \keystroke{J} fuzzy jump (defaults to \type{jkey query -i}).
   \item \type{\$XDG_CONFIG_HOME/dirkey/plugins}: directory for executable plugins.
   \item \type{DIRKEY_DETAIL=1}, \type{DIRKEY_HIDDEN=1}, \type{DIRKEY_SORT=name|time|size|ext}, \type{DIRKEY_REVERSE=1}: startup defaults.
 \stopitemize
@@ -241,6 +243,7 @@ release binary and install it to \type{/usr/local/bin/dirkey} along with
 \NC \keystroke{p} / \keystroke{v} / \keystroke{*} \NC Copy / Move / Toggle executable (\type{+x}) \NC\NR
 \NC \keystroke{e} / \keystroke{o} / \keystroke{!} / \keystroke{:} \NC Edit / System open / Subshell / Run command \NC\NR
 \NC \keystroke{P} \NC Toggle live preview pane (\type{preview-tui} via FIFO) \NC\NR
+\NC \keystroke{J} \NC Fuzzy jump (\type{jkey query -i} / \type{\$DIRKEY_JUMP_CMD}) \NC\NR
 \NC \keystroke{;} \NC Open plugin selector menu \NC\NR
 \NC \keystroke{q} \NC Quit \NC\NR
 \NC \keystroke{Q} / \keycombo{Ctrl+g} \NC Quit and change shell directory (\type{cd}-on-quit) \NC\NR
