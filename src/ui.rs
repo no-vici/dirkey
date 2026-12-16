@@ -372,12 +372,23 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
                 format!(" [/{}]", tab.filter_query)
             };
 
-            let footer = format!(
+            let left_footer = format!(
                 "[{}{}{}] {} | n:new r/R:ren x:del ?:help q:quit",
                 counter, sel_info, filter_info, tab.status_msg
             );
-            let clipped_footer: String = footer.chars().take(cols).collect();
-            write!(out, "{}", clipped_footer)?;
+            let free_info = crate::fs_ops::free_disk_space(&tab.current_dir)
+                .map(|s| format!("Free: {}", s))
+                .unwrap_or_default();
+
+            if !free_info.is_empty() && cols > free_info.len() + 2 {
+                let max_left = cols - free_info.len() - 1;
+                let clipped_left: String = left_footer.chars().take(max_left).collect();
+                let pad = max_left.saturating_sub(clipped_left.chars().count()) + 1;
+                write!(out, "{}{}{}", clipped_left, " ".repeat(pad), free_info)?;
+            } else {
+                let clipped_footer: String = left_footer.chars().take(cols).collect();
+                write!(out, "{}", clipped_footer)?;
+            }
             queue!(out, ResetColor)?;
         }
     }

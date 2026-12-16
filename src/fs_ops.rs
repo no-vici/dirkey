@@ -99,6 +99,62 @@ pub fn format_mtime(secs: u64) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", y, m, d + 1, hour, min)
 }
 
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct StatVfs {
+    f_bsize: std::os::raw::c_ulong,
+    f_frsize: std::os::raw::c_ulong,
+    f_blocks: u32,
+    f_bfree: u32,
+    f_bavail: u32,
+    f_files: u32,
+    f_ffree: u32,
+    f_favail: u32,
+    f_fsid: std::os::raw::c_ulong,
+    f_flag: std::os::raw::c_ulong,
+    f_namemax: std::os::raw::c_ulong,
+}
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct StatVfs {
+    f_bsize: std::os::raw::c_ulong,
+    f_frsize: std::os::raw::c_ulong,
+    f_blocks: u64,
+    f_bfree: u64,
+    f_bavail: u64,
+    f_files: u64,
+    f_ffree: u64,
+    f_favail: u64,
+    f_fsid: std::os::raw::c_ulong,
+    #[cfg(target_pointer_width = "32")]
+    __f_unused: std::os::raw::c_int,
+    f_flag: std::os::raw::c_ulong,
+    f_namemax: std::os::raw::c_ulong,
+    __f_spare: [std::os::raw::c_int; 6],
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn free_disk_space(path: &Path) -> Option<String> {
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut buf: StatVfs = unsafe { std::mem::zeroed() };
+    unsafe extern "C" {
+        fn statvfs(path: *const std::os::raw::c_char, buf: *mut StatVfs) -> std::os::raw::c_int;
+    }
+    let ret = unsafe { statvfs(c_path.as_ptr(), &mut buf) };
+    if ret != 0 {
+        return None;
+    }
+    let free_bytes = (buf.f_bavail as u64).saturating_mul(buf.f_frsize as u64);
+    Some(format_size(free_bytes))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn free_disk_space(_path: &Path) -> Option<String> {
+    None
+}
+
 pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "K", "M", "G", "T"];
     if bytes < 1024 {

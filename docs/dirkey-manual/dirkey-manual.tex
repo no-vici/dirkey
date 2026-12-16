@@ -17,7 +17,7 @@
 \setupinteraction[
   state=start,
   title={Dirkey Manual},
-  subtitle={A minimal, keyboard-first terminal file manager for Linux and macOS (Version 0.2.0)},
+  subtitle={A minimal, keyboard-first terminal file manager for Linux and macOS (Version 0.2.1)},
   author={Dirkey Contributors},
   subject={User manual and keyboard shortcut reference for the Dirkey terminal file manager},
   keyword={Dirkey, nnn, Rust, terminal file manager, keyboard shortcuts, manual},
@@ -81,7 +81,7 @@
   \midaligned{\externalfigure[../../assets/dirkey.svg][width=2.2cm]}
   \blank[small]
   \it{A minimal, keyboard-first terminal file manager for Linux and macOS.\\
-  Version 0.2.0}
+  Version 0.2.1}
 \stopalignment
 
 \blank[big]
@@ -126,7 +126,7 @@ Dirkey provides 8 independent tab contexts displayed in the top bar:
 \section{Filtering and Selection}
 
 \startitemize
-  \item \keystroke{/}: enter live filter mode. Type to narrow the current directory; press \keystroke{Enter} to keep the filter or \keystroke{Esc} to clear it.
+  \item \keystroke{/}: enter live filter mode. Type to narrow the current directory (use \type{/d} for directories, \type{/f} for files, \type{/l} for symlinks, or \type{/e rs,toml} for extensions); press \keystroke{Enter} to keep the filter or \keystroke{Esc} to clear it.
   \item \keystroke{Space}: toggle selection on the current item and advance the cursor.
   \item \keystroke{a}: select all visible items in the current directory.
   \item \keystroke{A}: invert selection for all visible items.
@@ -154,6 +154,8 @@ Dirkey provides 8 independent tab contexts displayed in the top bar:
 \startitemize
   \item \keystroke{n}: open the creation prompt (\type{['f'ile]/'d'ir/'s'ym/'h'ard?}) to create a file, directory, symlink, or hardlink.
   \item \keystroke{r}: rename the item under the cursor.
+  \item \keystroke{u}: undo the last rename or move operation.
+  \item \keystroke{O}: open the current directory in the system file manager (\type{open} on macOS, \type{xdg-open} on Linux).
   \item \keystroke{c}: duplicate the hovered item as \type{<name>.copy}.
   \item \keystroke{*}: toggle executable permission (\type{chmod +x} / \type{-x}) on the hovered item.
   \item \keystroke{x} / \keycombo{Ctrl+x}: move the selection or current item to Trash (prompts \type{'c'urrent/'s'el?} when items are selected, followed by \type{(y/n)}).

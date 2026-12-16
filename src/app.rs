@@ -147,23 +147,69 @@ impl TabContext {
         if self.filter_query.is_empty() {
             self.entries = self.all_entries.clone();
         } else {
-            let has_upper = self.filter_query.chars().any(|c| c.is_uppercase());
-            if has_upper {
-                self.entries = self
-                    .all_entries
-                    .iter()
-                    .filter(|item| item.name.contains(&self.filter_query))
-                    .cloned()
+            let (type_filter, ext_filter, name_query) = if self.filter_query == "d" {
+                (Some('d'), None, "")
+            } else if let Some(rest) = self.filter_query.strip_prefix("d ") {
+                (Some('d'), None, rest)
+            } else if self.filter_query == "f" {
+                (Some('f'), None, "")
+            } else if let Some(rest) = self.filter_query.strip_prefix("f ") {
+                (Some('f'), None, rest)
+            } else if self.filter_query == "l" {
+                (Some('l'), None, "")
+            } else if let Some(rest) = self.filter_query.strip_prefix("l ") {
+                (Some('l'), None, rest)
+            } else if let Some(rest) = self.filter_query.strip_prefix("e ") {
+                let exts: Vec<String> = rest
+                    .split(',')
+                    .map(|s| s.trim().trim_start_matches('.').to_lowercase())
+                    .filter(|s| !s.is_empty())
                     .collect();
+                (None, if exts.is_empty() { None } else { Some(exts) }, "")
             } else {
-                let q = self.filter_query.to_lowercase();
-                self.entries = self
-                    .all_entries
-                    .iter()
-                    .filter(|item| item.name.to_lowercase().contains(&q))
-                    .cloned()
-                    .collect();
-            }
+                (None, None, self.filter_query.as_str())
+            };
+
+            let has_upper = name_query.chars().any(|c| c.is_uppercase());
+            let lower_q = if has_upper {
+                String::new()
+            } else {
+                name_query.to_lowercase()
+            };
+
+            self.entries = self
+                .all_entries
+                .iter()
+                .filter(|item| match type_filter {
+                    Some('d') => item.is_dir,
+                    Some('f') => !item.is_dir && !item.is_symlink,
+                    Some('l') => item.is_symlink,
+                    _ => true,
+                })
+                .filter(|item| {
+                    if let Some(ref exts) = ext_filter {
+                        !item.is_dir
+                            && item
+                                .path
+                                .extension()
+                                .and_then(|e| e.to_str())
+                                .map(|e| exts.iter().any(|x| x == &e.to_lowercase()))
+                                .unwrap_or(false)
+                    } else {
+                        true
+                    }
+                })
+                .filter(|item| {
+                    if name_query.is_empty() {
+                        true
+                    } else if has_upper {
+                        item.name.contains(name_query)
+                    } else {
+                        item.name.to_lowercase().contains(&lower_q)
+                    }
+                })
+                .cloned()
+                .collect();
         }
 
         if self.cursor >= self.entries.len() {
@@ -239,6 +285,11 @@ impl TabContext {
     }
 }
 
+pub struct UndoAction {
+    pub src: PathBuf,
+    pub dest: PathBuf,
+}
+
 pub struct App {
     pub tabs: Vec<TabContext>,
     pub active_tab: usize,
@@ -262,6 +313,7 @@ pub struct App {
     pub select_anchor: Option<(usize, PathBuf, usize)>,
     pub print_nul: bool,
     pub type_to_nav: bool,
+    pub undo_stack: Vec<UndoAction>,
 }
 
 impl App {
@@ -295,6 +347,7 @@ impl App {
             select_anchor: None,
             print_nul: false,
             type_to_nav: false,
+            undo_stack: Vec::new(),
         }
     }
 
@@ -501,12 +554,51 @@ impl App {
 
         match fs::rename(&item.path, &dest) {
             Ok(_) => {
+                self.undo_stack.push(UndoAction {
+                    src: item.path.clone(),
+                    dest,
+                });
                 self.selection.remove(&item.path);
                 self.refresh_all_tabs();
                 self.current().status_msg = format!("Renamed to: {}", new_name);
             }
             Err(e) => {
                 self.current().status_msg = format!("Rename failed: {}", e);
+            }
+        }
+    }
+
+    pub fn undo_last_action(&mut self) {
+        let Some(action) = self.undo_stack.pop() else {
+            self.current().status_msg = "Nothing to undo".to_string();
+            return;
+        };
+
+        if fs::symlink_metadata(&action.src).is_ok() {
+            self.current().status_msg = format!(
+                "Undo failed: {} already exists",
+                action.src.file_name().and_then(|n| n.to_str()).unwrap_or("target")
+            );
+            return;
+        }
+
+        let res = fs::rename(&action.dest, &action.src).or_else(|e| {
+            if e.raw_os_error() == Some(18) {
+                fs_ops::copy_recursive(&action.dest, &action.src)?;
+                fs_ops::remove_recursive(&action.dest)
+            } else {
+                Err(e)
+            }
+        });
+
+        match res {
+            Ok(_) => {
+                self.refresh_all_tabs();
+                let name = action.src.file_name().and_then(|n| n.to_str()).unwrap_or("item");
+                self.current().status_msg = format!("Undid: restored {}", name);
+            }
+            Err(e) => {
+                self.current().status_msg = format!("Undo failed: {}", e);
             }
         }
     }
@@ -636,6 +728,10 @@ impl App {
                     Err(e)
                 }
             })?;
+            self.undo_stack.push(UndoAction {
+                src: src.to_path_buf(),
+                dest: dest.to_path_buf(),
+            });
         } else {
             fs_ops::copy_recursive(src, dest)?;
         }
@@ -785,7 +881,7 @@ impl App {
         if self.file_info_lines.is_empty() {
             self.file_info_lines.push(format!("File: {}", item.path.display()));
         }
-        self.mode = InputMode::Help;
+        self.mode = InputMode::FileInfo;
     }
 
     pub fn open_help(&mut self) {

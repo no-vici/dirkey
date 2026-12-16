@@ -739,8 +739,7 @@ fn handle_normal(
                 return Ok(false);
             }
             KeyCode::Char('u') => {
-                let tab = app.current();
-                tab.cursor = tab.cursor.saturating_sub(10);
+                app.undo_last_action();
                 return Ok(false);
             }
             KeyCode::Char('l') => {
@@ -984,6 +983,18 @@ fn handle_normal(
             if !app.tabs[app.active_tab].entries.is_empty() {
                 app.input_buffer.clear();
                 app.mode = InputMode::OpenWithApp;
+            }
+        }
+        KeyCode::Char('O') => {
+            let dir = app.tabs[app.active_tab].current_dir.clone();
+            let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+            match std::process::Command::new(opener).arg(&dir).spawn() {
+                Ok(_) => {
+                    app.current().status_msg = format!("Opened in file manager: {}", dir.display());
+                }
+                Err(e) => {
+                    app.current().status_msg = format!("Open failed: {}", e);
+                }
             }
         }
         KeyCode::Char('!') => {
