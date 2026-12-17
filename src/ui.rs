@@ -132,7 +132,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
                 "░".repeat(10usize.saturating_sub(filled.min(10))),
                 crate::fs_ops::format_size(item.size)
             );
-            let name_part = format!("{}{} {}{}", cursor_char, mark, item.name, suffix);
+            let name_part = format!("{}{} {}{}", cursor_char, mark, sanitize_display(&item.name), suffix);
             let avail = cols.saturating_sub(bar.chars().count() + 1);
             let clipped_name: String = name_part.chars().take(avail).collect();
             let pad = avail.saturating_sub(clipped_name.chars().count());
@@ -152,7 +152,7 @@ pub fn render(app: &mut App, out: &mut BufWriter<io::Stdout>) -> io::Result<()> 
                 let pad = avail.saturating_sub(clipped_name.chars().count());
                 format!("{}{} {}", clipped_name, " ".repeat(pad), meta_col)
             } else {
-                format!("{}{} {}{}", cursor_char, mark, item.name, suffix)
+                format!("{}{} {}{}", cursor_char, mark, sanitize_display(&item.name), suffix)
             };
             let clipped: String = display_line.chars().take(cols).collect();
 

@@ -112,7 +112,11 @@ fn main() -> io::Result<()> {
 
     loop {
         while let Ok((dir, path, sz)) = du_rx.try_recv() {
-            app.current().apply_disk_usage_result(&dir, path, sz);
+            for tab in &mut app.tabs {
+                if tab.current_dir == dir {
+                    tab.apply_disk_usage_result(&dir, path.clone(), sz);
+                }
+            }
         }
         if app.tabs[app.active_tab].disk_usage {
             let cur_dir = app.tabs[app.active_tab].current_dir.clone();
@@ -739,7 +743,8 @@ fn handle_normal(
                 return Ok(false);
             }
             KeyCode::Char('u') => {
-                app.undo_last_action();
+                let tab = app.current();
+                tab.cursor = tab.cursor.saturating_sub(10);
                 return Ok(false);
             }
             KeyCode::Char('l') => {
@@ -1126,6 +1131,7 @@ fn handle_normal(
         }
         KeyCode::Char('p') => app.paste_selection(false),
         KeyCode::Char('v') => app.paste_selection(true),
+        KeyCode::Char('u') => app.undo_last_action(),
         KeyCode::Char(';') => {
             app.plugins = plugin::load_plugins();
             if app.plugins.is_empty() {

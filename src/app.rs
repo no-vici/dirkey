@@ -649,8 +649,11 @@ impl App {
     }
 
     pub fn process_paste_queue(&mut self) {
+        self.process_paste_queue_with_error(None);
+    }
+
+    fn process_paste_queue_with_error(&mut self, mut error_msg: Option<String>) {
         let dest_dir = self.tabs[self.active_tab].current_dir.clone();
-        let mut error_msg = None;
 
         while let Some(src) = self.pending_paste.first().cloned() {
             let Some(file_name) = src.file_name() else {
@@ -687,17 +690,33 @@ impl App {
         };
         self.pending_paste.remove(0);
         let dest_dir = self.tabs[self.active_tab].current_dir.clone();
+        let mut error_msg = None;
         if let Some(file_name) = src.file_name() {
             let mut dest = dest_dir.join(file_name);
             match choice {
                 'o' => {
-                    if src == dest {
+                    let same_target = match (fs::canonicalize(&src), fs::canonicalize(&dest)) {
+                        (Ok(a), Ok(b)) => a == b,
+                        _ => src == dest,
+                    };
+                    if same_target {
                         self.selection.remove(&src);
                         self.paste_done += 1;
                     } else {
-                        let _ = fs_ops::remove_recursive(&dest);
-                        if let Err(e) = self.execute_single_paste(&src, &dest) {
-                            self.current().status_msg = format!("Overwrite failed: {}", e);
+                        let base = file_name.to_string_lossy();
+                        let mut backup = dest_dir.join(format!(".{}.dirkey_bak", base));
+                        let mut idx = 1usize;
+                        while fs::symlink_metadata(&backup).is_ok() {
+                            backup = dest_dir.join(format!(".{}.dirkey_bak_{}", base, idx));
+                            idx += 1;
+                        }
+                        if let Err(e) = fs::rename(&dest, &backup) {
+                            error_msg = Some(format!("Overwrite failed: {}", e));
+                        } else if let Err(e) = self.execute_single_paste(&src, &dest) {
+                            let _ = fs::rename(&backup, &dest);
+                            error_msg = Some(format!("Overwrite failed: {}", e));
+                        } else {
+                            let _ = fs_ops::remove_recursive(&backup);
                         }
                     }
                 }
@@ -709,13 +728,13 @@ impl App {
                         idx += 1;
                     }
                     if let Err(e) = self.execute_single_paste(&src, &dest) {
-                        self.current().status_msg = format!("Rename paste failed: {}", e);
+                        error_msg = Some(format!("Rename paste failed: {}", e));
                     }
                 }
                 _ => {}
             }
         }
-        self.process_paste_queue();
+        self.process_paste_queue_with_error(error_msg);
     }
 
     fn execute_single_paste(&mut self, src: &Path, dest: &Path) -> io::Result<()> {
